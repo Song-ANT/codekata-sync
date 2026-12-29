@@ -117,21 +117,95 @@ function extractCodeIdentifiers(code: string, excludePrefix: string): Completion
   return items;
 }
 
+const STATIC_CLASS_MEMBERS: Record<string, CompletionItem[]> = {
+  Console: [
+    { label: 'WriteLine', insertText: 'WriteLine()', kind: 'method', detail: '한 줄 출력 (줄바꿈 포함)' },
+    { label: 'Write', insertText: 'Write()', kind: 'method', detail: '출력 (줄바꿈 없음)' },
+    { label: 'ReadLine', insertText: 'ReadLine()', kind: 'method', detail: '한 줄 입력 (string 반환)' },
+    { label: 'Read', insertText: 'Read()', kind: 'method', detail: '한 문자 코드 입력 (int)' },
+    { label: 'ReadKey', insertText: 'ReadKey()', kind: 'method', detail: '키 입력 대기' },
+    { label: 'Clear', insertText: 'Clear()', kind: 'method', detail: '콘솔 화면 지우기' },
+  ],
+  Math: [
+    { label: 'Max', insertText: 'Max()', kind: 'method', detail: '두 수 중 큰 값' },
+    { label: 'Min', insertText: 'Min()', kind: 'method', detail: '두 수 중 작은 값' },
+    { label: 'Abs', insertText: 'Abs()', kind: 'method', detail: '절댓값' },
+    { label: 'Sqrt', insertText: 'Sqrt()', kind: 'method', detail: '제곱근' },
+    { label: 'Pow', insertText: 'Pow()', kind: 'method', detail: '거듭제곱 (x, y)' },
+    { label: 'Ceiling', insertText: 'Ceiling()', kind: 'method', detail: '올림' },
+    { label: 'Floor', insertText: 'Floor()', kind: 'method', detail: '내림' },
+    { label: 'Round', insertText: 'Round()', kind: 'method', detail: '반올림' },
+    { label: 'Clamp', insertText: 'Clamp()', kind: 'method', detail: '범위 제한 (val, min, max)' },
+    { label: 'Sign', insertText: 'Sign()', kind: 'method', detail: '부호 (-1, 0, 1)' },
+  ],
+  Array: [
+    { label: 'Sort', insertText: 'Sort()', kind: 'method', detail: '배열 오름차순/커스텀 정렬' },
+    { label: 'Reverse', insertText: 'Reverse()', kind: 'method', detail: '배열 순서 뒤집기' },
+    { label: 'Copy', insertText: 'Copy()', kind: 'method', detail: '배열 복사' },
+    { label: 'Fill', insertText: 'Fill()', kind: 'method', detail: '배열을 특정 값으로 채우기' },
+    { label: 'IndexOf', insertText: 'IndexOf()', kind: 'method', detail: '값의 인덱스 찾기 (-1이면 없음)' },
+    { label: 'BinarySearch', insertText: 'BinarySearch()', kind: 'method', detail: '정렬된 배열 이분탐색' },
+    { label: 'Exists', insertText: 'Exists()', kind: 'method', detail: '조건 만족 원소 존재 여부' },
+    { label: 'Find', insertText: 'Find()', kind: 'method', detail: '조건 만족 첫 원소 찾기' },
+    { label: 'FindAll', insertText: 'FindAll()', kind: 'method', detail: '조건 만족 모든 원소 찾기' },
+  ],
+  string: [
+    { label: 'Join', insertText: 'Join("", )', kind: 'method', detail: '배열/컬렉션을 문자열로 합치기' },
+    { label: 'IsNullOrEmpty', insertText: 'IsNullOrEmpty()', kind: 'method', detail: 'null 또는 빈 문자열 확인' },
+    { label: 'IsNullOrWhiteSpace', insertText: 'IsNullOrWhiteSpace()', kind: 'method', detail: 'null/공백 문자열 확인' },
+    { label: 'Concat', insertText: 'Concat()', kind: 'method', detail: '문자열 연결' },
+    { label: 'Compare', insertText: 'Compare()', kind: 'method', detail: '사전순 문자열 비교' },
+    { label: 'Format', insertText: 'Format()', kind: 'method', detail: '서식 문자열 생성' },
+    { label: 'Empty', insertText: 'Empty', kind: 'method', detail: '빈 문자열 ("")' },
+  ],
+  Convert: [
+    { label: 'ToInt32', insertText: 'ToInt32()', kind: 'method', detail: 'int로 변환 (진법 변환 가능)' },
+    { label: 'ToInt64', insertText: 'ToInt64()', kind: 'method', detail: 'long으로 변환' },
+    { label: 'ToDouble', insertText: 'ToDouble()', kind: 'method', detail: 'double로 변환' },
+    { label: 'ToString', insertText: 'ToString()', kind: 'method', detail: '문자열로 변환 (2/16진법 가능)' },
+    { label: 'ToChar', insertText: 'ToChar()', kind: 'method', detail: 'char로 변환' },
+    { label: 'ToBoolean', insertText: 'ToBoolean()', kind: 'method', detail: 'bool로 변환' },
+  ],
+  Enumerable: [
+    { label: 'Range', insertText: 'Range(0, )', kind: 'linq', detail: '연속 정수 시퀀스 생성' },
+    { label: 'Repeat', insertText: 'Repeat(, )', kind: 'linq', detail: '값 반복 시퀀스 생성' },
+    { label: 'Empty', insertText: 'Empty<>()', kind: 'linq', detail: '빈 시퀀스 생성' },
+  ],
+};
+
+const NUMERIC_TYPE_MEMBERS: CompletionItem[] = [
+  { label: 'Parse', insertText: 'Parse()', kind: 'method', detail: '문자열을 숫자로 변환' },
+  { label: 'TryParse', insertText: 'TryParse(, out var n)', kind: 'method', detail: '안전하게 숫자로 변환' },
+  { label: 'MaxValue', insertText: 'MaxValue', kind: 'method', detail: '표현 가능한 최댓값' },
+  { label: 'MinValue', insertText: 'MinValue', kind: 'method', detail: '표현 가능한 최솟값' },
+];
+
 export function getCSharpCompletions(
   code: string,
   cursorPos: number,
   forceOpen = false
 ): { prefix: string; replaceStart: number; items: CompletionItem[] } | null {
   const before = code.slice(0, cursorPos);
-  const memberMatch = before.match(/\.([A-Za-z_][A-Za-z0-9_]*)?$/);
+  const memberMatch = before.match(/([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)?$/);
 
   if (memberMatch) {
-    const prefix = memberMatch[1] || '';
+    const owner = memberMatch[1];
+    const prefix = memberMatch[2] || '';
     const replaceStart = cursorPos - prefix.length;
     const lower = prefix.toLowerCase();
-    const filtered = MEMBER_ITEMS.filter((item) =>
-      lower ? item.label.toLowerCase().startsWith(lower) : true
-    ).slice(0, 10);
+
+    let sourceList: CompletionItem[] = MEMBER_ITEMS;
+    if (owner === 'String') {
+      sourceList = STATIC_CLASS_MEMBERS.string;
+    } else if (STATIC_CLASS_MEMBERS[owner]) {
+      sourceList = STATIC_CLASS_MEMBERS[owner];
+    } else if (['int', 'long', 'double', 'float', 'Int32', 'Int64', 'decimal'].includes(owner)) {
+      sourceList = NUMERIC_TYPE_MEMBERS;
+    }
+
+    const filtered = sourceList
+      .filter((item) => (lower ? item.label.toLowerCase().startsWith(lower) : true))
+      .slice(0, 10);
     if (filtered.length === 0) return null;
     return { prefix, replaceStart, items: filtered };
   }
