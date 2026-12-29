@@ -4,8 +4,10 @@ import {
   ChevronRight,
   Compass,
   GitBranch,
+  Moon,
   RefreshCw,
   Settings,
+  Sun,
 } from 'lucide-react';
 import { CSHARP_CURRICULUM } from '../shared/curriculum';
 import type {
@@ -34,6 +36,11 @@ export const App: React.FC = () => {
   const [isSyncing, setIsSyncing] = useState(false);
   const [webviewPreloadPath, setWebviewPreloadPath] = useState('');
   const [installingDotnet, setInstallingDotnet] = useState(false);
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
 
   const [activeTarget, setActiveTarget] = useState<CurriculumProblem | MyPathItem>(
     CSHARP_CURRICULUM[0].problems[0]
@@ -77,6 +84,7 @@ export const App: React.FC = () => {
         window.codekata.getWebviewPreloadPath(),
       ]);
       setSettings(s);
+      setTheme(s.theme || 'dark');
       setEnvStatus(env);
       setSolvedRecords(solved);
       setMyPath(savedPath);
@@ -166,6 +174,13 @@ export const App: React.FC = () => {
       await handleUpdateMyPath([...myPath, item]);
       notify(`"${prob.title}" 문제를 내 커리큘럼 길에 담았습니다.`, 'success');
     }
+  };
+
+  const handleToggleTheme = async () => {
+    const next: 'dark' | 'light' = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    const saved = await window.codekata.saveSettings({ theme: next });
+    setSettings(saved);
   };
 
   const handleSaveSettings = async (next: AppSettings) => {
@@ -314,6 +329,15 @@ export const App: React.FC = () => {
               <RefreshCw size={13} />
             </button>
           )}
+
+          <button
+            className="btn btn-sm"
+            onClick={handleToggleTheme}
+            title={theme === 'dark' ? '라이트 테마로 전환' : '차콜 다크 테마로 전환'}
+          >
+            {theme === 'dark' ? <Sun size={14} color="#f59e0b" /> : <Moon size={14} color="#4f46e5" />}
+            {theme === 'dark' ? '라이트' : '차콜'}
+          </button>
 
           <button className="btn btn-sm" onClick={() => setSettingsOpen(true)}>
             <Settings size={14} /> 설정

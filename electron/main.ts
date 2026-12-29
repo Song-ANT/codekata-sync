@@ -43,6 +43,8 @@ import {
 let mainWindow: BrowserWindow | null = null;
 let activeWatcher: FSWatcher | null = null;
 let watchedFilePath: string | null = null;
+let lastSelfSavedCode: string | null = null;
+let lastSelfSaveTime = 0;
 
 function createWindow() {
   const preloadPath = path.join(__dirname, 'preload.js');
@@ -190,6 +192,8 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('workspace:saveCode', (_evt, solutionPath: string, code: string) => {
+    lastSelfSavedCode = code;
+    lastSelfSaveTime = Date.now();
     saveSolutionCode(solutionPath, code);
     return true;
   });
@@ -222,6 +226,11 @@ function registerIpcHandlers() {
       if (!mainWindow || !watchedFilePath) return;
       try {
         const updatedCode = fs.readFileSync(watchedFilePath, 'utf-8');
+        // 앱 내부 에디터에서 방금 저장한 내용과 동일하면 외부 변경으로 오인하지 않음
+        if (updatedCode === lastSelfSavedCode && Date.now() - lastSelfSaveTime < 3000) {
+          return;
+        }
+        lastSelfSavedCode = updatedCode;
         mainWindow.webContents.send('workspace:fileChanged', {
           solutionPath: watchedFilePath,
           code: updatedCode,

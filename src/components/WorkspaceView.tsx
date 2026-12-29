@@ -38,6 +38,19 @@ import type { ElectronWebviewElement } from '../vite-env';
 
 type ActiveTarget = CurriculumProblem | MyPathItem;
 
+function ensureCSharpUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    if (u.hostname.includes('programmers.co.kr') && u.pathname.includes('/lessons/')) {
+      u.searchParams.set('language', 'csharp');
+      return u.toString();
+    }
+    return url;
+  } catch {
+    return url;
+  }
+}
+
 interface Props {
   activeTarget: ActiveTarget;
   settings: AppSettings;
@@ -60,6 +73,8 @@ export const WorkspaceView: React.FC<Props> = ({
   const webviewRef = useRef<ElectronWebviewElement | null>(null);
   const gutterRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const csharpUrl = useMemo(() => ensureCSharpUrl(activeTarget.url), [activeTarget.url]);
 
   const [leftTab, setLeftTab] = useState<'concept' | 'problem' | 'webview' | 'note'>('problem');
   const [darkDrawer, setDarkDrawer] = useState<'none' | 'cases' | 'results'>('none');
@@ -95,11 +110,17 @@ export const WorkspaceView: React.FC<Props> = ({
 
   const runLocalTests = useCallback(
     async (dirOverride?: string, casesOverride?: TestCase[]) => {
-      const targetDir = dirOverride ?? latestRef.current.problemDir;
-      const targetCases = casesOverride ?? latestRef.current.testCases;
+      const cur = latestRef.current;
+      const targetDir = dirOverride ?? cur.problemDir;
+      const targetCases = casesOverride ?? cur.testCases;
       if (!targetDir) {
-        onNotify('먼저 [웹뷰] 또는 [문제 불러오기]로 워크스페이스를 준비해 주세요.', 'error');
+        onNotify('먼저 [웹뷰] 또는 [불러오기]로 워크스페이스를 준비해 주세요.', 'error');
         return;
+      }
+      // 실행 직전 최신 코드 강제 저장
+      if (cur.solutionPath) {
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+        await window.codekata.saveCode(cur.solutionPath, cur.code);
       }
       setIsRunning(true);
       setDarkDrawer('results');
@@ -243,10 +264,57 @@ export const WorkspaceView: React.FC<Props> = ({
     return unsubscribe;
   }, [onNotify, runLocalTests]);
 
-  const handleCodeChange = async (nextCode: string) => {
+  const handleCodeChange = (nextCode: string) => {
     setCode(nextCode);
     if (solutionPath) {
-      await window.codekata.saveCode(solutionPath, nextCode);
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = setTimeout(() => {
+        window.codekata.saveCode(solutionPath, nextCode);
+      }, 350);
+    }
+  };
+
+  const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const el = e.currentTarget;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+
+    // Ctrl+S / Cmd+S: 즉시 저장 후 테스트 실행
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if (solutionPath) {
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+        window.codekata.saveCode(solutionPath, code).then(() => {
+          onNotify('Solution.cs를 저장했습니다.', 'info');
+        });
+      }
+      return;
+    }
+
+    // Tab: 4칸 공백 삽입
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const next = code.slice(0, start) + '    ' + code.slice(end);
+      handleCodeChange(next);
+      requestAnimationFrame(() => {
+        el.selectionStart = el.selectionEnd = start + 4;
+      });
+      return;
+    }
+
+    // Enter: 자동 들여쓰기
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const lineStart = code.lastIndexOf('\n', start - 1) + 1;
+      const currentLine = code.slice(lineStart, start);
+      const baseIndent = (currentLine.match(/^\s*/) || [''])[0];
+      const extraIndent = currentLine.trimEnd().endsWith('{') ? '    ' : '';
+      const insertion = '\n' + baseIndent + extraIndent;
+      const next = code.slice(0, start) + insertion + code.slice(end);
+      handleCodeChange(next);
+      requestAnimationFrame(() => {
+        el.selectionStart = el.selectionEnd = start + insertion.length;
+      });
     }
   };
 
@@ -328,7 +396,7 @@ export const WorkspaceView: React.FC<Props> = ({
               className={`light-tab ${leftTab === 'concept' ? 'active' : ''}`}
               onClick={() => setLeftTab('concept')}
             >
-              <BookOpen size={14} /> 기본개념 · 힌트
+              <BookOpen size={14} /> 힌트
             </button>
             <button
               className={`light-tab ${leftTab === 'problem' ? 'active' : ''}`}
@@ -340,13 +408,13 @@ export const WorkspaceView: React.FC<Props> = ({
               className={`light-tab ${leftTab === 'webview' ? 'active' : ''}`}
               onClick={() => setLeftTab('webview')}
             >
-              <Globe size={14} /> 프로그래머스 웹뷰
+              <Globe size={14} /> 웹뷰
             </button>
             <button
               className={`light-tab ${leftTab === 'note' ? 'active' : ''}`}
               onClick={() => setLeftTab('note')}
             >
-              <Github size={14} /> GitHub 요약
+              <Github size={14} /> 요약
             </button>
           </div>
 
@@ -464,7 +532,7 @@ export const WorkspaceView: React.FC<Props> = ({
             <div
               style={{
                 padding: '6px 12px',
-                background: '#f8f9fb',
+                background: 'var(--lt-card)',
                 borderBottom: '1px solid var(--lt-border)',
                 display: 'flex',
                 justifyContent: 'space-between',
@@ -472,14 +540,16 @@ export const WorkspaceView: React.FC<Props> = ({
                 fontSize: 12,
               }}
             >
-              <span style={{ color: 'var(--lt-text-sub)' }}>{activeTarget.url}</span>
+              <span style={{ color: 'var(--lt-text-sub)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {csharpUrl}
+              </span>
               <button className="btn btn-sm" onClick={handleSwitchCSharp}>
-                웹뷰 언어 C# 전환
+                C# 전환
               </button>
             </div>
             <webview
               ref={webviewRef as unknown as React.RefObject<HTMLElement>}
-              src={activeTarget.url}
+              src={csharpUrl}
               preload={webviewPreloadPath || undefined}
               partition="persist:programmers"
               allowpopups={true}
@@ -586,6 +656,7 @@ export const WorkspaceView: React.FC<Props> = ({
                 gutterRef.current.scrollTop = textareaRef.current.scrollTop;
               }
             }}
+            onKeyDown={handleEditorKeyDown}
             onChange={(e) => handleCodeChange(e.target.value)}
             placeholder="// 문제가 로드되면 C# 기본 코드가 여기에 표시됩니다. VS Code로 열어 편집해도 실시간으로 동기화됩니다."
           />

@@ -43,6 +43,7 @@ export function getDefaultSettings(): AppSettings {
     githubBranch: 'main',
     autoRunOnSave: true,
     autoPushOnPass: false,
+    theme: 'dark',
   };
 }
 

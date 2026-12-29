@@ -364,12 +364,21 @@ export async function prepareProblemWorkspace(
   fs.writeFileSync(programPath, buildHarnessProgramCs(), 'utf-8');
 
   let code = problem.starterCode;
+  const isBrokenNonCSharp = (txt: string) =>
+    /#include\s*</.test(txt) || /^\s*def\s+solution\s*\(/.test(txt);
+
   if (fs.existsSync(solutionPath)) {
-    code = fs.readFileSync(solutionPath, 'utf-8');
+    const existing = fs.readFileSync(solutionPath, 'utf-8');
+    // 이전에 C/Python 코드가 잘못 저장되어 있었고, 새 starterCode가 정상 C#이면 자동 교체
+    if (isBrokenNonCSharp(existing) && code.trim() && !isBrokenNonCSharp(code)) {
+      fs.writeFileSync(solutionPath, code, 'utf-8');
+    } else {
+      code = existing;
+    }
   } else {
     const fallbackCode =
-      code.trim() ||
-      `using System;\n\npublic class Solution {\n    public int solution(int a, int b) {\n        return a + b;\n    }\n}\n`;
+      (code.trim() && !isBrokenNonCSharp(code) ? code : '') ||
+      `using System;\n\npublic class Solution {\n    public int solution(int num1, int num2) {\n        int answer = 0;\n        return answer;\n    }\n}\n`;
     code = fallbackCode;
     fs.writeFileSync(solutionPath, code, 'utf-8');
   }

@@ -84,6 +84,7 @@ export interface AppSettings {
   githubBranch: string;
   autoRunOnSave: boolean;
   autoPushOnPass: boolean;
+  theme?: 'dark' | 'light';
 }
 
 export interface ProblemNote {
