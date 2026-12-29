@@ -34,6 +34,15 @@ import {
   PARSE_PROGRAMMERS_SCRIPT,
   SWITCH_TO_CSHARP_SCRIPT,
 } from '../programmers-scripts';
+import {
+  handleDeleteLine,
+  handleDuplicateLine,
+  handleMoveLine,
+  handleSmartEnter,
+  handleTabIndent,
+  handleToggleLineComment,
+  type EditorEditResult,
+} from '../utils/editorShortcuts';
 import type { ElectronWebviewElement } from '../vite-env';
 
 type ActiveTarget = CurriculumProblem | MyPathItem;
@@ -74,6 +83,8 @@ export const WorkspaceView: React.FC<Props> = ({
   const gutterRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const undoStackRef = useRef<{ value: string; start: number; end: number }[]>([]);
+  const redoStackRef = useRef<{ value: string; start: number; end: number }[]>([]);
   const csharpUrl = useMemo(() => ensureCSharpUrl(activeTarget.url), [activeTarget.url]);
 
   const [leftTab, setLeftTab] = useState<'concept' | 'problem' | 'webview' | 'note'>('problem');
@@ -264,7 +275,17 @@ export const WorkspaceView: React.FC<Props> = ({
     return unsubscribe;
   }, [onNotify, runLocalTests]);
 
-  const handleCodeChange = (nextCode: string) => {
+  const handleCodeChange = (nextCode: string, pushHistory = true) => {
+    if (pushHistory && nextCode !== code) {
+      const el = textareaRef.current;
+      undoStackRef.current.push({
+        value: code,
+        start: el?.selectionStart ?? code.length,
+        end: el?.selectionEnd ?? code.length,
+      });
+      if (undoStackRef.current.length > 200) undoStackRef.current.shift();
+      redoStackRef.current = [];
+    }
     setCode(nextCode);
     if (solutionPath) {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -274,13 +295,54 @@ export const WorkspaceView: React.FC<Props> = ({
     }
   };
 
+  const applyEditResult = (el: HTMLTextAreaElement, res: EditorEditResult | null) => {
+    if (!res) return;
+    handleCodeChange(res.value, true);
+    requestAnimationFrame(() => {
+      el.selectionStart = res.selectionStart;
+      el.selectionEnd = res.selectionEnd;
+    });
+  };
+
   const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const el = e.currentTarget;
     const start = el.selectionStart;
     const end = el.selectionEnd;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const keyLower = e.key.toLowerCase();
 
-    // Ctrl+S / Cmd+S: 즉시 저장 후 테스트 실행
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    // Ctrl+Z: Undo
+    if (ctrl && !e.shiftKey && keyLower === 'z') {
+      if (undoStackRef.current.length > 0) {
+        e.preventDefault();
+        const prev = undoStackRef.current.pop()!;
+        redoStackRef.current.push({ value: code, start, end });
+        handleCodeChange(prev.value, false);
+        requestAnimationFrame(() => {
+          el.selectionStart = prev.start;
+          el.selectionEnd = prev.end;
+        });
+      }
+      return;
+    }
+
+    // Ctrl+Y or Ctrl+Shift+Z: Redo
+    if ((ctrl && keyLower === 'y') || (ctrl && e.shiftKey && keyLower === 'z')) {
+      if (redoStackRef.current.length > 0) {
+        e.preventDefault();
+        const next = redoStackRef.current.pop()!;
+        undoStackRef.current.push({ value: code, start, end });
+        handleCodeChange(next.value, false);
+        requestAnimationFrame(() => {
+          el.selectionStart = next.start;
+          el.selectionEnd = next.end;
+        });
+      }
+      return;
+    }
+
+    // Ctrl+S: 즉시 저장
+    if (ctrl && keyLower === 's') {
       e.preventDefault();
       if (solutionPath) {
         if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -291,30 +353,64 @@ export const WorkspaceView: React.FC<Props> = ({
       return;
     }
 
-    // Tab: 4칸 공백 삽입
-    if (e.key === 'Tab') {
+    // Ctrl+Enter: 즉시 로컬 C# 테스트 실행
+    if (ctrl && e.key === 'Enter') {
       e.preventDefault();
-      const next = code.slice(0, start) + '    ' + code.slice(end);
-      handleCodeChange(next);
-      requestAnimationFrame(() => {
-        el.selectionStart = el.selectionEnd = start + 4;
-      });
+      runLocalTests();
       return;
     }
 
-    // Enter: 자동 들여쓰기
+    // Ctrl+/ : 한 줄 / 블록 주석 토글 (//)
+    if (ctrl && (e.key === '/' || e.code === 'Slash')) {
+      e.preventDefault();
+      applyEditResult(el, handleToggleLineComment(code, start, end));
+      return;
+    }
+
+    // Ctrl+D : 현재 줄(또는 선택 블록) 복제
+    if (ctrl && !e.shiftKey && keyLower === 'd') {
+      e.preventDefault();
+      applyEditResult(el, handleDuplicateLine(code, start, end));
+      return;
+    }
+
+    // Ctrl+Shift+K : 현재 줄 삭제
+    if (ctrl && e.shiftKey && keyLower === 'k') {
+      e.preventDefault();
+      applyEditResult(el, handleDeleteLine(code, start, end));
+      return;
+    }
+
+    // Alt+ArrowUp / Alt+ArrowDown : 줄 위/아래 이동
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      applyEditResult(el, handleMoveLine(code, start, end, e.key === 'ArrowUp' ? 'up' : 'down'));
+      return;
+    }
+
+    // Tab / Shift+Tab : 4칸 들여쓰기 / 내어쓰기
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      applyEditResult(el, handleTabIndent(code, start, end, e.shiftKey));
+      return;
+    }
+
+    // Enter : 스마트 들여쓰기
     if (e.key === 'Enter') {
       e.preventDefault();
+      applyEditResult(el, handleSmartEnter(code, start, end));
+      return;
+    }
+
+    // '}' 입력 시 현재 줄이 4칸 이상 공백만 있으면 자동으로 4칸 내어쓰기
+    if (e.key === '}' && start === end) {
       const lineStart = code.lastIndexOf('\n', start - 1) + 1;
-      const currentLine = code.slice(lineStart, start);
-      const baseIndent = (currentLine.match(/^\s*/) || [''])[0];
-      const extraIndent = currentLine.trimEnd().endsWith('{') ? '    ' : '';
-      const insertion = '\n' + baseIndent + extraIndent;
-      const next = code.slice(0, start) + insertion + code.slice(end);
-      handleCodeChange(next);
-      requestAnimationFrame(() => {
-        el.selectionStart = el.selectionEnd = start + insertion.length;
-      });
+      const before = code.slice(lineStart, start);
+      if (/^ {4,}$/.test(before)) {
+        e.preventDefault();
+        const value = code.slice(0, start - 4) + '}' + code.slice(end);
+        applyEditResult(el, { value, selectionStart: start - 3, selectionEnd: start - 3 });
+      }
     }
   };
 
