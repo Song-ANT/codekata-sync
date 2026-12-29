@@ -15,45 +15,123 @@ function sanitizeSegment(text: string): string {
     .slice(0, 60);
 }
 
-export function buildPublicPortfolioReadme(problem: ParsedProblem, note: ProblemNote): string {
+function encodePathForMarkdown(p: string): string {
+  return p
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+}
+
+interface IndexEntry {
+  id: string;
+  folderName: string;
+  title: string;
+  level: string;
+  category: string;
+  url: string;
+  solvedDate: string;
+  hasNote: boolean;
+}
+
+function hasAnyNote(note: ProblemNote): boolean {
+  return Boolean(
+    note.summary.trim() || note.approach.trim() || note.timeComplexity.trim()
+  );
+}
+
+export function buildProblemReadme(
+  problem: ParsedProblem,
+  code: string,
+  note: ProblemNote
+): string {
   const now = new Date().toISOString().slice(0, 10);
-  const summarySection = note.summary.trim()
-    ? note.summary.trim()
-    : '_(문제 핵심 요약을 작성해 주세요. 저작권 보호를 위해 원문 전체 복제 대신 핵심 요구사항만 간략히 기록합니다.)_';
+  const constraintsBlock =
+    problem.constraints && problem.constraints.length > 0
+      ? problem.constraints.map((c) => `- ${c}`).join('\n')
+      : '- 제한사항은 원본 문제 링크를 참고해 주세요.';
 
-  const approachSection = note.approach.trim()
-    ? note.approach.trim()
-    : '_(풀이 접근 방식 및 사용한 자료구조/알고리즘을 기록해 주세요.)_';
-
-  const complexityLine = note.timeComplexity.trim()
-    ? `- **시간 복잡도**: \`${note.timeComplexity.trim()}\`\n`
+  const noteLinkLine = hasAnyNote(note)
+    ? `- **참고 메모**: [NOTES.md](./NOTES.md)\n`
     : '';
 
-  return `# [${problem.level}] ${problem.title}
+  return `# [프로그래머스] ${problem.id}. ${problem.title}
 
-- **플랫폼**: 프로그래머스 (Programmers)
-- **문제 번호**: \`${problem.id}\`
-- **알고리즘 유형**: ${problem.category || '알고리즘'}
+- **난이도**: \`${problem.level}\`
+- **유형**: ${problem.category || '알고리즘'}
 - **풀이 언어**: \`C#\`
 - **풀이 일자**: ${now}
-${complexityLine}- **원본 문제 링크**: [프로그래머스에서 문제 보기](${problem.url})
+- **원본 문제 링크**: [프로그래머스에서 문제 보기](${problem.url})
+${noteLinkLine}
+---
+
+## 제한사항 (요약)
+
+${constraintsBlock}
 
 ---
 
-## 문제 핵심 요약
+## 내 풀이 (\`Solution.cs\`)
 
-${summarySection}
-
----
-
-## 풀이 접근법 & 회고
-
-${approachSection}
+\`\`\`csharp
+${code.trim()}
+\`\`\`
 
 ---
 
-> 본 저장소는 개인 학습 및 풀이 기록(포트폴리오) 목적의 Public 저장소입니다.  
-> 저작권 보호를 위해 문제 원문 지문은 포함하지 않으며, 원본 링크와 직접 작성한 C# 풀이 코드만 게시합니다.
+> 저작권 보호를 위해 문제 원문 지문 전체 복제 대신 핵심 정보와 원본 링크, 직접 작성한 C# 풀이 코드 중심으로 기록합니다.
+`;
+}
+
+export function buildNoteMarkdown(problem: ParsedProblem, note: ProblemNote): string {
+  const now = new Date().toISOString().slice(0, 10);
+  const parts: string[] = [
+    `# 참고 메모 — [프로그래머스] ${problem.id}. ${problem.title}`,
+    '',
+    `- **작성 일자**: ${now}`,
+    `- **원본 문제**: [프로그래머스 #${problem.id}](${problem.url})`,
+  ];
+
+  if (note.timeComplexity.trim()) {
+    parts.push(`- **시간 복잡도**: \`${note.timeComplexity.trim()}\``);
+  }
+
+  if (note.summary.trim()) {
+    parts.push('', '## 문제 핵심 요약', '', note.summary.trim());
+  }
+
+  if (note.approach.trim()) {
+    parts.push('', '## 풀이 접근법 & 회고', '', note.approach.trim());
+  }
+
+  parts.push('');
+  return parts.join('\n');
+}
+
+function buildRootIndexReadme(entries: IndexEntry[]): string {
+  const sorted = [...entries].sort((a, b) => b.solvedDate.localeCompare(a.solvedDate));
+  const listLines = sorted.map((item) => {
+    const baseLink = `./${encodePathForMarkdown(item.folderName)}`;
+    const lines = [
+      `- **${item.folderName}** (\`${item.level}\` · ${item.category} · ${item.solvedDate})`,
+      `  - [문제 내용](${baseLink}/README.md) · [원본 링크](${item.url})`,
+      `  - [문제 풀이 (\`Solution.cs\`)](${baseLink}/Solution.cs)`,
+    ];
+    if (item.hasNote) {
+      lines.push(`  - [참고 메모 (\`NOTES.md\`)](${baseLink}/NOTES.md)`);
+    }
+    return lines.join('\n');
+  });
+
+  return `# C# CodeKata Archive
+
+프로그래머스 C# 코드카타 풀이 기록 저장소입니다.  
+**CodeKata Sync**로 풀이 완료 시 자동으로 정리·푸쉬됩니다.
+
+---
+
+## 푼 문제 목록 (총 ${sorted.length}문제)
+
+${listLines.length > 0 ? listLines.join('\n\n') : '_아직 푸쉬된 문제가 없습니다._'}
 `;
 }
 
@@ -163,13 +241,14 @@ export async function pushSolutionToGithub(
     const repo = settings.githubRepo.trim();
     const branch = settings.githubBranch.trim() || 'main';
 
-    const levelFolder = sanitizeSegment(problem.level || 'Unrated');
-    const problemFolder = `${problem.id}_${sanitizeSegment(problem.title)}`;
-    const basePath = `programmers/${levelFolder}/${problemFolder}`;
+    const folderName = `[프로그래머스]_${problem.id}_${sanitizeSegment(problem.title)}`;
+    const basePath = folderName;
+    const noteWritten = hasAnyNote(note);
 
-    const readmeContent = buildPublicPortfolioReadme(problem, note);
-    const commitMsg = `[Programmers] ${problem.level} ${problem.title} (C#) - 풀이 업로드`;
+    const readmeContent = buildProblemReadme(problem, code, note);
+    const commitMsg = `[프로그래머스]_${problem.id}_${problem.title} (C#) 풀이 업로드`;
 
+    // 1) 문제 README.md 업로드
     await upsertFile(
       octokit,
       owner,
@@ -177,9 +256,10 @@ export async function pushSolutionToGithub(
       branch,
       `${basePath}/README.md`,
       readmeContent,
-      `${commitMsg} (README)`
+      `${commitMsg} - 문제 내용`
     );
 
+    // 2) 문제 풀이 Solution.cs 업로드
     const codeRes = await upsertFile(
       octokit,
       owner,
@@ -187,12 +267,76 @@ export async function pushSolutionToGithub(
       branch,
       `${basePath}/Solution.cs`,
       code,
-      commitMsg
+      `${commitMsg} - 문제 풀이`
+    );
+
+    // 3) 요약/회고에 내용이 있으면 참고 NOTES.md 업로드
+    if (noteWritten) {
+      await upsertFile(
+        octokit,
+        owner,
+        repo,
+        branch,
+        `${basePath}/NOTES.md`,
+        buildNoteMarkdown(problem, note),
+        `${commitMsg} - 참고 메모`
+      );
+    }
+
+    // 4) 루트 README.md (한눈에 보는 전체 인덱스 페이지) 자동 갱신
+    const INDEX_JSON_PATH = '.codekata/index.json';
+    let entries: IndexEntry[] = [];
+    try {
+      const idxRes = await octokit.rest.repos.getContent({
+        owner,
+        repo,
+        path: INDEX_JSON_PATH,
+        ref: branch,
+      });
+      if (!Array.isArray(idxRes.data) && 'content' in idxRes.data && idxRes.data.content) {
+        entries = JSON.parse(Buffer.from(idxRes.data.content, 'base64').toString('utf-8')) as IndexEntry[];
+      }
+    } catch {
+      entries = [];
+    }
+
+    const nextEntry: IndexEntry = {
+      id: problem.id,
+      folderName,
+      title: problem.title,
+      level: problem.level || 'Unrated',
+      category: problem.category || '알고리즘',
+      url: problem.url,
+      solvedDate: new Date().toISOString().slice(0, 10),
+      hasNote: noteWritten,
+    };
+
+    const filtered = entries.filter((e) => e.id !== problem.id);
+    filtered.unshift(nextEntry);
+
+    await upsertFile(
+      octokit,
+      owner,
+      repo,
+      branch,
+      INDEX_JSON_PATH,
+      JSON.stringify(filtered, null, 2),
+      `${commitMsg} - 인덱스 갱신`
+    );
+
+    await upsertFile(
+      octokit,
+      owner,
+      repo,
+      branch,
+      'README.md',
+      buildRootIndexReadme(filtered),
+      `${commitMsg} - 루트 README 목록 갱신`
     );
 
     return {
       success: true,
-      message: `GitHub에 성공적으로 푸쉬되었습니다! (${basePath})`,
+      message: `GitHub 푸쉬 & 루트 README 목록 갱신 완료! (${folderName})`,
       commitUrl: codeRes.commitUrl,
       fileUrl: codeRes.htmlUrl,
     };
@@ -265,9 +409,25 @@ export async function pullCloudProgressFromGithub(settings: AppSettings): Promis
       const discovered: Record<string, SolvedRecord> = { ...payload.solvedRecords };
       for (const item of tree.data.tree) {
         if (!item.path) continue;
-        const m = item.path.match(/^programmers\/([^/]+)\/(\d+)_([^/]+)\/Solution\.cs$/);
-        if (m) {
-          const [, level, problemId, rawTitle] = m;
+        // 신규 구조([프로그래머스]_120802_제목/Solution.cs) 및 구 구조(programmers/Lv.0/120802_제목/Solution.cs) 모두 인식
+        const mNew = item.path.match(/^\[프로그래머스\]_(\d+)_([^/]+)\/Solution\.cs$/);
+        const mOld = item.path.match(/^programmers\/([^/]+)\/(\d+)_([^/]+)\/Solution\.cs$/);
+        if (mNew) {
+          const [, problemId, rawTitle] = mNew;
+          if (!discovered[problemId]) {
+            discovered[problemId] = {
+              problemId,
+              title: rawTitle.replace(/_/g, ' '),
+              level: 'Programmers',
+              solvedAt: new Date().toISOString(),
+              pushedToGithub: true,
+              githubUrl: `https://github.com/${owner}/${repo}/blob/${branch}/${item.path}`,
+            };
+          } else {
+            discovered[problemId].pushedToGithub = true;
+          }
+        } else if (mOld) {
+          const [, level, problemId, rawTitle] = mOld;
           if (!discovered[problemId]) {
             discovered[problemId] = {
               problemId,
