@@ -10,13 +10,13 @@
   --lt-text-muted: #8c959f;
   --lt-hover: #f0f2f5;
 
-  /* Dark IDE Editor Palette */
-  --dk-bg: #121417;
-  --dk-surface: #1b1e23;
-  --dk-bar: #1f2329;
-  --dk-border: #2c313a;
-  --dk-text: #e6edf3;
-  --dk-sub: #8b949e;
+  /* Soft Charcoal Gray IDE Editor Palette */
+  --dk-bg: #23272e;
+  --dk-surface: #282c34;
+  --dk-bar: #2d323b;
+  --dk-border: #3a404c;
+  --dk-text: #e6ebf2;
+  --dk-sub: #9da5b4;
 
   /* Semantic Accents */
   --green: #22c55e;
@@ -293,13 +293,13 @@ body,
 }
 
 .btn-dark {
-  background: #2b303b;
-  border-color: #3a414f;
+  background: #363c47;
+  border-color: #464e5c;
   color: var(--dk-text);
 }
 
 .btn-dark:hover:not(:disabled) {
-  background: #363d4b;
+  background: #424957;
 }
 
 .input,
@@ -552,9 +552,9 @@ body,
 }
 
 .lang-pill {
-  background: #2b303b;
-  border: 1px solid #3d4452;
-  color: #e6edf3;
+  background: #363c47;
+  border: 1px solid #485060;
+  color: #edf2f7;
   font-size: 12px;
   font-weight: 700;
   padding: 3px 10px;
@@ -588,14 +588,14 @@ body,
 
 .line-gutter {
   width: 46px;
-  background: #14171c;
-  border-right: 1px solid #22262e;
+  background: #1f2329;
+  border-right: 1px solid #323842;
   padding: 14px 8px 14px 0;
   text-align: right;
   font-family: 'Cascadia Code', 'Consolas', monospace;
   font-size: 13px;
   line-height: 1.65;
-  color: #5a6372;
+  color: #7c8596;
   user-select: none;
   overflow: hidden;
   flex-shrink: 0;
@@ -631,7 +631,7 @@ body,
 .dark-drawer-header {
   height: 36px;
   padding: 0 12px;
-  background: #171a20;
+  background: #252930;
   border-bottom: 1px solid var(--dk-border);
   display: flex;
   align-items: center;
@@ -676,13 +676,13 @@ body,
 }
 
 .dark-action-btn:hover:not(:disabled) {
-  background: #2b313c;
+  background: #383e4a;
   color: #ffffff;
 }
 
 .dark-action-btn.active {
-  background: #252b35;
-  color: #60a5fa;
+  background: #323844;
+  color: #7cc4fa;
 }
 
 .dark-action-btn.run-accent {
@@ -698,9 +698,9 @@ body,
   cursor: not-allowed;
 }
 
-/* Dark Test Case & Result Cards */
+/* Charcoal Test Case & Result Cards */
 .dk-tc-card {
-  background: #12151a;
+  background: #21252b;
   border: 1px solid var(--dk-border);
   border-radius: 7px;
   padding: 10px 12px;
@@ -708,9 +708,9 @@ body,
 }
 
 .dk-input {
-  background: #1b1f27;
-  border: 1px solid #303642;
-  color: #e6edf3;
+  background: #2c313a;
+  border: 1px solid #414856;
+  color: #e6ebf2;
   border-radius: 5px;
   padding: 5px 8px;
   font-size: 12px;
@@ -724,7 +724,7 @@ body,
 }
 
 .dk-result-card {
-  background: #12151a;
+  background: #21252b;
   border: 1px solid var(--dk-border);
   border-radius: 7px;
   padding: 10px 12px;
@@ -749,8 +749,8 @@ body,
 }
 
 .diff-box {
-  background: #1b1f27;
-  border: 1px solid #2d3340;
+  background: #2c313a;
+  border: 1px solid #3f4654;
   border-radius: 5px;
   padding: 6px 8px;
   word-break: break-all;
