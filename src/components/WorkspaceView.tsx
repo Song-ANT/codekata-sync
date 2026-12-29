@@ -5,6 +5,7 @@ import {
   BookOpen,
   CheckCircle2,
   CloudUpload,
+  Copy,
   Download,
   FileCode2,
   FolderOpen,
@@ -1104,7 +1105,32 @@ export const WorkspaceView: React.FC<Props> = ({
                   하단 <b>[코드 실행 ▶]</b>을 누르면 로컬 `.NET 8 SDK`로 C# 코드를 컴파일해 검증합니다.
                 </div>
               ) : runResponse.compileError ? (
-                <pre className="error-pre">{runResponse.compileError}</pre>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, height: '100%' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: '#fca5a5' }}>
+                      컴파일 / 실행 오류 (이 영역 클릭 후 Ctrl+A로 오류만 선택 가능)
+                    </span>
+                    <button
+                      className="btn btn-sm btn-dark"
+                      onClick={() => {
+                        navigator.clipboard.writeText(runResponse.compileError || '');
+                        onNotify('오류 메시지를 클립보드에 복사했습니다.', 'success');
+                      }}
+                    >
+                      <Copy size={12} /> 오류 복사
+                    </button>
+                  </div>
+                  <textarea
+                    className="error-pre error-textarea"
+                    readOnly
+                    value={runResponse.compileError}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+                        e.stopPropagation();
+                      }
+                    }}
+                  />
+                </div>
               ) : (
                 runResponse.results.map((r, i) => (
                   <div key={r.testCaseId} className={`dk-result-card ${r.passed ? 'pass' : 'fail'}`}>

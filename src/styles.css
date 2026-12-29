@@ -945,6 +945,14 @@ body,
   line-height: 1.5;
 }
 
+.error-textarea {
+  width: 100%;
+  min-height: 170px;
+  flex: 1;
+  resize: none;
+  outline: none;
+}
+
 /* ==================== LEFT SLIDE OVERLAY DRAWER (모든 Trail) ==================== */
 .drawer-backdrop {
   position: fixed;
