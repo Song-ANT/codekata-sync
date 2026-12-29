@@ -4,7 +4,7 @@ export type DifficultyLabel = 'Easy' | 'Medium' | 'Hard';
 export interface CurriculumProblem {
   id: string;
   title: string;
-  level: 'Lv.0' | 'Lv.1' | 'Lv.2' | 'Lv.3';
+  level: 'Lv.0' | 'Lv.1' | 'Lv.2' | 'Lv.3' | 'Lv.4';
   difficulty: DifficultyLabel;
   stage: ProblemStage;
   xp: number;

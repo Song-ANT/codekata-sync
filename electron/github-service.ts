@@ -1,3 +1,4 @@
+import { execFile } from 'child_process';
 import { Octokit } from '@octokit/rest';
 import type {
   AppSettings,
@@ -7,6 +8,35 @@ import type {
   PushGithubResponse,
   SolvedRecord,
 } from '../shared/types';
+
+export function detectGhCliAuth(): Promise<{ ok: boolean; token?: string; login?: string; message: string }> {
+  return new Promise((resolve) => {
+    execFile('gh', ['auth', 'token'], { timeout: 5000, windowsHide: true }, (err, stdout) => {
+      if (err || !stdout.trim()) {
+        resolve({
+          ok: false,
+          message: 'PC에 로그인된 GitHub CLI(gh)를 찾지 못했습니다. 토큰을 직접 입력해 주세요.',
+        });
+        return;
+      }
+      const token = stdout.trim();
+      execFile(
+        'gh',
+        ['api', 'user', '--jq', '.login'],
+        { timeout: 5000, windowsHide: true },
+        (_err2, userOut) => {
+          const login = userOut?.trim() || '';
+          resolve({
+            ok: true,
+            token,
+            login,
+            message: `GitHub CLI(${login || '인증됨'})에서 토큰을 자동으로 불러왔습니다!`,
+          });
+        }
+      );
+    });
+  });
+}
 
 function sanitizeSegment(text: string): string {
   return text

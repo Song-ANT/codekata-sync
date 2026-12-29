@@ -41,6 +41,7 @@ export interface CodeKataApi {
   watchFile: (solutionPath: string) => Promise<boolean>;
   onFileChanged: (callback: (payload: { solutionPath: string; code: string }) => void) => () => void;
   runCSharpTests: (problemDir: string, testCases: TestCase[]) => Promise<RunTestsResponse>;
+  detectGhAuth: () => Promise<{ ok: boolean; token?: string; login?: string; message: string }>;
   testGithub: (settings: AppSettings) => Promise<{
     ok: boolean;
     login?: string;
@@ -80,6 +81,7 @@ const api: CodeKataApi = {
     return () => ipcRenderer.removeListener('workspace:fileChanged', listener);
   },
   runCSharpTests: (problemDir, testCases) => ipcRenderer.invoke('runner:runCSharp', problemDir, testCases),
+  detectGhAuth: () => ipcRenderer.invoke('github:detectGh'),
   testGithub: (settings) => ipcRenderer.invoke('github:test', settings),
   pushGithub: (payload) => ipcRenderer.invoke('github:push', payload),
 };

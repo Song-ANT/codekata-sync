@@ -167,12 +167,33 @@ export const SettingsModal: React.FC<Props> = ({
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+          <button
+            className="btn btn-sm btn-blue"
+            onClick={async () => {
+              setTesting(true);
+              const gh = await window.codekata.detectGhAuth();
+              if (gh.ok && gh.token) {
+                setForm((prev) => ({
+                  ...prev,
+                  githubToken: gh.token!,
+                  githubOwner: gh.login || prev.githubOwner,
+                }));
+                setTestMsg({ ok: true, text: gh.message });
+              } else {
+                setTestMsg({ ok: false, text: gh.message });
+              }
+              setTesting(false);
+            }}
+            disabled={testing}
+          >
+            <Github size={14} /> PC GitHub CLI(gh)에서 자동 불러오기
+          </button>
           <button className="btn btn-sm" onClick={handleTestGithub} disabled={testing}>
             <Github size={14} /> {testing ? '확인 중...' : 'GitHub 연결 테스트'}
           </button>
           {testMsg && (
-            <span style={{ fontSize: 12, color: testMsg.ok ? 'var(--success)' : 'var(--danger)' }}>
+            <span style={{ fontSize: 12, color: testMsg.ok ? 'var(--green)' : 'var(--red)', width: '100%' }}>
               {testMsg.text}
             </span>
           )}

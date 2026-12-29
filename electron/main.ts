@@ -22,6 +22,7 @@ import {
   saveTestCases,
 } from './csharp-runner';
 import {
+  detectGhCliAuth,
   pullCloudProgressFromGithub,
   pushCloudProgressToGithub,
   pushSolutionToGithub,
@@ -244,6 +245,10 @@ function registerIpcHandlers() {
 
   ipcMain.handle('runner:runCSharp', async (_evt, problemDir: string, testCases: TestCase[]) => {
     return runCSharpTests(problemDir, testCases);
+  });
+
+  ipcMain.handle('github:detectGh', async () => {
+    return detectGhCliAuth();
   });
 
   ipcMain.handle('github:test', async (_evt, settings: AppSettings) => {
