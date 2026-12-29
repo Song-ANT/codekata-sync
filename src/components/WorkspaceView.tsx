@@ -357,10 +357,17 @@ export const WorkspaceView: React.FC<Props> = ({
       return;
     }
 
-    // Ctrl+Enter: 즉시 로컬 C# 테스트 실행
-    if (ctrl && e.key === 'Enter') {
+    // Ctrl+' : 로컬 C# 테스트 실행
+    if (ctrl && (e.key === "'" || e.code === 'Quote')) {
       e.preventDefault();
       runLocalTests();
+      return;
+    }
+
+    // Ctrl+Enter: 프로그래머스 제출 및 채점
+    if (ctrl && e.key === 'Enter') {
+      e.preventDefault();
+      handleInjectAndSubmit();
       return;
     }
 
@@ -444,15 +451,56 @@ export const WorkspaceView: React.FC<Props> = ({
     if (res.ok) setTimeout(() => parseFromWebview(), 800);
   };
 
-  const handleInjectAndSubmit = async () => {
+  const handleInjectAndSubmit = useCallback(async () => {
     const wv = webviewRef.current;
     if (!wv) return;
+    const cur = latestRef.current;
+    if (cur.solutionPath) {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      await window.codekata.saveCode(cur.solutionPath, cur.code);
+    }
     setLeftTab('webview');
     const res = await wv.executeJavaScript<{ ok: boolean; message: string }>(
-      buildInjectAndSubmitScript(code, true)
+      buildInjectAndSubmitScript(cur.code, true)
     );
     onNotify(res.message, res.ok ? 'success' : 'error');
-  };
+  }, [onNotify]);
+
+  // 전역 단축키 (에디터 바깥에 포커스가 있어도 동작)
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      const ctrl = e.ctrlKey || e.metaKey;
+      // 에디터 내부는 handleEditorKeyDown에서 처리하므로 중복 방지
+      if (document.activeElement === textareaRef.current) {
+        if (e.altKey && (e.key === '1' || e.key === '2')) {
+          e.preventDefault();
+          setDarkDrawer((d) =>
+            e.key === '1' ? (d === 'cases' ? 'none' : 'cases') : d === 'results' ? 'none' : 'results'
+          );
+        }
+        return;
+      }
+
+      if (ctrl && (e.key === "'" || e.code === 'Quote')) {
+        e.preventDefault();
+        runLocalTests();
+      } else if (ctrl && e.key === 'Enter') {
+        e.preventDefault();
+        handleInjectAndSubmit();
+      } else if (e.altKey && e.key === '1') {
+        e.preventDefault();
+        setDarkDrawer((d) => (d === 'cases' ? 'none' : 'cases'));
+      } else if (e.altKey && e.key === '2') {
+        e.preventDefault();
+        setDarkDrawer((d) => (d === 'results' ? 'none' : 'results'));
+      } else if (ctrl && e.shiftKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        handlePushGithub();
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, [handleInjectAndSubmit, handlePushGithub, runLocalTests]);
 
   const updateTestCase = async (id: string, updater: (tc: TestCase) => TestCase) => {
     const next = testCases.map((tc) => (tc.id === id ? updater(tc) : tc));
@@ -592,7 +640,8 @@ export const WorkspaceView: React.FC<Props> = ({
                   {inMyPath ? <BookmarkCheck size={14} color="var(--green-dark)" /> : <Bookmark size={14} />}
                 </button>
                 <button
-                  className="btn btn-sm btn-purple"
+                  className="btn btn-sm btn-purple has-tooltip"
+                  data-tooltip="GitHub Public 푸쉬 (Ctrl + Shift + P)"
                   onClick={handlePushGithub}
                   disabled={isPushing}
                 >
@@ -717,14 +766,18 @@ export const WorkspaceView: React.FC<Props> = ({
         <div className="dark-topbar">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="lang-pill">C#</span>
-            <button className="btn btn-sm btn-dark" onClick={handleOpenVsCode}>
+            <button
+              className="btn btn-sm btn-dark has-tooltip tooltip-bottom"
+              data-tooltip="VS Code에서 Solution.cs 열기"
+              onClick={handleOpenVsCode}
+            >
               VS Code로 열기
             </button>
             {problemDir && (
               <button
-                className="btn btn-sm btn-dark"
+                className="btn btn-sm btn-dark has-tooltip tooltip-bottom"
+                data-tooltip="로컬 문제 폴더 열기"
                 onClick={() => window.codekata.openFolder(problemDir)}
-                title={problemDir}
               >
                 <FolderOpen size={13} /> 폴더
               </button>
@@ -732,7 +785,11 @@ export const WorkspaceView: React.FC<Props> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <button className="btn btn-sm btn-dark" onClick={handleResetCode}>
+            <button
+              className="btn btn-sm btn-dark has-tooltip tooltip-bottom"
+              data-tooltip="초기 C# 템플릿으로 되돌리기"
+              onClick={handleResetCode}
+            >
               <RotateCcw size={13} /> 코드 초기화
             </button>
             <span className="conn-dot">{solutionPath ? '연결됨' : '대기 중'}</span>
@@ -924,29 +981,33 @@ export const WorkspaceView: React.FC<Props> = ({
           </div>
         )}
 
-        {/* 하단 4버튼 고정 액션바 (코드트리 스타일) */}
+        {/* 하단 4버튼 고정 액션바 (코드트리 스타일 + 호버 단축키 툴팁) */}
         <div className="dark-actionbar">
           <button
-            className={`dark-action-btn ${darkDrawer === 'cases' ? 'active' : ''}`}
+            className={`dark-action-btn has-tooltip ${darkDrawer === 'cases' ? 'active' : ''}`}
+            data-tooltip="테스트케이스 열기/닫기 (Alt + 1)"
             onClick={() => setDarkDrawer((d) => (d === 'cases' ? 'none' : 'cases'))}
           >
             테스트케이스 <ListChecks size={15} />
           </button>
           <button
-            className={`dark-action-btn ${darkDrawer === 'results' ? 'active' : ''}`}
+            className={`dark-action-btn has-tooltip ${darkDrawer === 'results' ? 'active' : ''}`}
+            data-tooltip="실행 결과 열기/닫기 (Alt + 2)"
             onClick={() => setDarkDrawer((d) => (d === 'results' ? 'none' : 'results'))}
           >
             결과 <Terminal size={15} />
           </button>
           <button
-            className="dark-action-btn run-accent"
+            className="dark-action-btn run-accent has-tooltip"
+            data-tooltip="로컬 C# 코드 실행 (Ctrl + ')"
             onClick={() => runLocalTests()}
             disabled={isRunning}
           >
             {isRunning ? '실행 중...' : '코드 실행'} <Play size={14} />
           </button>
           <button
-            className="dark-action-btn submit-accent"
+            className="dark-action-btn submit-accent has-tooltip"
+            data-tooltip="프로그래머스 제출 및 채점 (Ctrl + Enter)"
             onClick={handleInjectAndSubmit}
           >
             제출 및 채점 <CloudUpload size={15} />
