@@ -195,3 +195,68 @@ export function handleSmartEnter(
   const cursor = start + insertion.length;
   return { value, selectionStart: cursor, selectionEnd: cursor };
 }
+
+const AUTO_PAIRS: Record<string, string> = {
+  '{': '}',
+  '(': ')',
+  '[': ']',
+  '"': '"',
+  "'": "'",
+};
+
+const CLOSING_CHARS = new Set(['}', ')', ']', '"', "'"]);
+
+export function handleAutoCloseChar(
+  text: string,
+  start: number,
+  end: number,
+  key: string
+): EditorEditResult | null {
+  const nextChar = text[end] || '';
+
+  // 이미 바로 뒤에 같은 닫는 문자/따옴표가 있으면 중복 삽입 대신 커서만 1칸 이동
+  if (start === end && CLOSING_CHARS.has(key) && nextChar === key) {
+    if (key === '"' || key === "'" || !AUTO_PAIRS[key]) {
+      return { value: text, selectionStart: start + 1, selectionEnd: start + 1 };
+    }
+  }
+
+  const closeChar = AUTO_PAIRS[key];
+  if (!closeChar) return null;
+
+  // 드래그 선택 상태이면 선택한 텍스트를 쌍으로 감싸기
+  if (start !== end) {
+    const selected = text.slice(start, end);
+    const value = text.slice(0, start) + key + selected + closeChar + text.slice(end);
+    return { value, selectionStart: start + 1, selectionEnd: end + 1 };
+  }
+
+  // 따옴표의 경우 바로 앞에 영문/숫자가 붙어 있으면 자동 닫기 생략
+  if ((key === '"' || key === "'") && /[A-Za-z0-9_]/.test(text[start - 1] || '')) {
+    return null;
+  }
+
+  // 여는 괄호 뒤가 영문/숫자 바로 앞이면 자동 닫기 생략 (단어 중간 수정 방해 방지)
+  if (key !== '{' && /[A-Za-z0-9_]/.test(nextChar)) {
+    return null;
+  }
+
+  const value = text.slice(0, start) + key + closeChar + text.slice(end);
+  return { value, selectionStart: start + 1, selectionEnd: start + 1 };
+}
+
+export function handlePairBackspace(
+  text: string,
+  start: number,
+  end: number
+): EditorEditResult | null {
+  if (start !== end || start === 0) return null;
+  const prev = text[start - 1];
+  const next = text[start];
+  if (AUTO_PAIRS[prev] && AUTO_PAIRS[prev] === next) {
+    const value = text.slice(0, start - 1) + text.slice(start + 1);
+    return { value, selectionStart: start - 1, selectionEnd: start - 1 };
+  }
+  return null;
+}
+

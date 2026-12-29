@@ -39,9 +39,11 @@ import {
 import { getCSharpCompletions, type CompletionItem } from '../utils/csharpCompletions';
 import { highlightCSharp } from '../utils/csharpHighlighter';
 import {
+  handleAutoCloseChar,
   handleDeleteLine,
   handleDuplicateLine,
   handleMoveLine,
+  handlePairBackspace,
   handleSmartEnter,
   handleTabIndent,
   handleToggleLineComment,
@@ -527,6 +529,26 @@ export const WorkspaceView: React.FC<Props> = ({
         e.preventDefault();
         const value = code.slice(0, start - 4) + '}' + code.slice(end);
         applyEditResult(el, { value, selectionStart: start - 3, selectionEnd: start - 3 });
+        return;
+      }
+    }
+
+    // Backspace: 빈 괄호/따옴표 쌍 동시 삭제
+    if (e.key === 'Backspace' && !ctrl && !e.altKey) {
+      const res = handlePairBackspace(code, start, end);
+      if (res) {
+        e.preventDefault();
+        applyEditResult(el, res);
+        return;
+      }
+    }
+
+    // 괄호 / 따옴표 자동 닫기 & 닫는 괄호 스킵 ({}, (), [], "", '')
+    if (!ctrl && !e.altKey && e.key.length === 1) {
+      const res = handleAutoCloseChar(code, start, end, e.key);
+      if (res) {
+        e.preventDefault();
+        applyEditResult(el, res);
       }
     }
   };
