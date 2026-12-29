@@ -1,13 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
-  BookOpen,
-  CheckCircle2,
-  Code2,
+  ChevronLeft,
+  ChevronRight,
   Compass,
+  GitBranch,
   RefreshCw,
   Settings,
-  Terminal,
 } from 'lucide-react';
 import { CSHARP_CURRICULUM } from '../shared/curriculum';
 import type {
@@ -18,25 +16,28 @@ import type {
   ParsedProblem,
   SolvedRecord,
 } from '../shared/types';
-import { CurriculumView } from './components/CurriculumView';
-import { MyPathView } from './components/MyPathView';
 import { SettingsModal } from './components/SettingsModal';
+import { TrailDrawer } from './components/TrailDrawer';
 import { WorkspaceView } from './components/WorkspaceView';
 
+const DAILY_XP_GOAL = 25;
+
 export const App: React.FC = () => {
-  const [view, setView] = useState<'mypath' | 'curriculum' | 'workspace'>('mypath');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerMode, setDrawerMode] = useState<'trails' | 'mypath'>('trails');
   const [settingsOpen, setSettingsOpen] = useState(false);
+
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [envStatus, setEnvStatus] = useState<EnvStatus | null>(null);
   const [solvedRecords, setSolvedRecords] = useState<Record<string, SolvedRecord>>({});
   const [myPath, setMyPath] = useState<MyPathItem[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [webviewPreloadPath, setWebviewPreloadPath] = useState('');
   const [installingDotnet, setInstallingDotnet] = useState(false);
-  const [activeTarget, setActiveTarget] = useState<
-    CurriculumProblem | { url: string; id: string; title: string; level: string; category: string }
-  >(CSHARP_CURRICULUM[0].problems[0]);
+
+  const [activeTarget, setActiveTarget] = useState<CurriculumProblem | MyPathItem>(
+    CSHARP_CURRICULUM[0].problems[0]
+  );
 
   const [toast, setToast] = useState<{ msg: string; type: 'info' | 'success' | 'error' } | null>(null);
 
@@ -46,7 +47,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 4200);
+    const t = setTimeout(() => setToast(null), 4000);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -58,7 +59,6 @@ export const App: React.FC = () => {
       if (res.success) {
         if (res.myPath) setMyPath(res.myPath);
         if (res.solvedRecords) setSolvedRecords(res.solvedRecords);
-        setLastSyncedAt(res.syncedAt || new Date().toISOString());
         if (!silent) notify(res.message, 'success');
       } else if (!silent) {
         notify(res.message, 'error');
@@ -89,12 +89,66 @@ export const App: React.FC = () => {
     bootstrap();
   }, [syncWithCloud]);
 
+  // 현재 문제가 속한 Trail / Chapter / Lesson 컨텍스트 찾기
+  const currentContext = useMemo(() => {
+    for (const trail of CSHARP_CURRICULUM) {
+      for (const chapter of trail.chapters) {
+        for (const lesson of chapter.lessons) {
+          const idx = lesson.problems.findIndex((p) => p.id === activeTarget.id);
+          if (idx !== -1) {
+            return {
+              trailTitle: trail.title,
+              chapterTitle: chapter.title,
+              lessonTitle: lesson.title,
+              siblings: lesson.problems as (CurriculumProblem | MyPathItem)[],
+              currentIdx: idx,
+            };
+          }
+        }
+      }
+    }
+    const pathIdx = myPath.findIndex((m) => m.id === activeTarget.id);
+    if (pathIdx !== -1) {
+      return {
+        trailTitle: '내 커리큘럼 길',
+        chapterTitle: 'My Learning Path',
+        lessonTitle: `내 길 (${myPath.length}문제)`,
+        siblings: myPath as (CurriculumProblem | MyPathItem)[],
+        currentIdx: pathIdx,
+      };
+    }
+    return {
+      trailTitle: CSHARP_CURRICULUM[0].title,
+      chapterTitle: CSHARP_CURRICULUM[0].chapters[0].title,
+      lessonTitle: CSHARP_CURRICULUM[0].chapters[0].lessons[0].title,
+      siblings: CSHARP_CURRICULUM[0].chapters[0].lessons[0].problems as (CurriculumProblem | MyPathItem)[],
+      currentIdx: 0,
+    };
+  }, [activeTarget.id, myPath]);
+
+  // 오늘 획득 XP 계산
+  const todayXp = useMemo(() => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const allProbs = new Map(
+      CSHARP_CURRICULUM.flatMap((t) => t.problems).map((p) => [p.id, p.xp])
+    );
+    return Object.values(solvedRecords).reduce((acc, rec) => {
+      if (rec.solvedAt && rec.solvedAt.startsWith(todayStr)) {
+        return acc + (allProbs.get(rec.problemId) ?? 15);
+      }
+      return acc;
+    }, 0);
+  }, [solvedRecords]);
+
+  const xpRemaining = Math.max(0, DAILY_XP_GOAL - todayXp);
+  const xpPct = Math.min(100, Math.round((todayXp / DAILY_XP_GOAL) * 100));
+
   const handleUpdateMyPath = async (next: MyPathItem[]) => {
     const saved = await window.codekata.saveMyPath(next);
     setMyPath(saved);
   };
 
-  const handleToggleMyPath = async (prob: CurriculumProblem) => {
+  const handleToggleMyPathFor = async (prob: CurriculumProblem | MyPathItem) => {
     const exists = myPath.some((m) => m.id === prob.id);
     if (exists) {
       await handleUpdateMyPath(myPath.filter((m) => m.id !== prob.id));
@@ -114,23 +168,6 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleSelectProblem = (problem: CurriculumProblem | MyPathItem) => {
-    setActiveTarget(problem);
-    setView('workspace');
-  };
-
-  const handleOpenCustomUrl = (url: string) => {
-    const idMatch = url.match(/lessons\/(\d+)/);
-    setActiveTarget({
-      id: idMatch ? idMatch[1] : String(Date.now()),
-      title: '프로그래머스 문제',
-      level: 'Custom',
-      category: '자유 문제',
-      url,
-    });
-    setView('workspace');
-  };
-
   const handleSaveSettings = async (next: AppSettings) => {
     const saved = await window.codekata.saveSettings(next);
     setSettings(saved);
@@ -144,7 +181,7 @@ export const App: React.FC = () => {
 
   const handleInstallDotnet = async () => {
     setInstallingDotnet(true);
-    notify('.NET 8 SDK를 다운로드 및 설치하고 있습니다. 잠시만 기다려 주세요...', 'info');
+    notify('.NET 8 SDK를 설치하고 있습니다. 잠시만 기다려 주세요...', 'info');
     const res = await window.codekata.installDotnet();
     setInstallingDotnet(false);
     if (res.ok) {
@@ -169,63 +206,113 @@ export const App: React.FC = () => {
     setSolvedRecords(updated);
   };
 
+  const goStep = (delta: -1 | 1) => {
+    const targetIdx = currentContext.currentIdx + delta;
+    if (targetIdx >= 0 && targetIdx < currentContext.siblings.length) {
+      setActiveTarget(currentContext.siblings[targetIdx]);
+    }
+  };
+
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <Terminal size={18} color="var(--accent)" />
-          <span>CodeKata Sync</span>
-          <span className="brand-badge">C# · Programmers</span>
+      {/* ==================== 상단 헤더바 (코드트리 스타일) ==================== */}
+      <header className="ct-header">
+        <div className="ct-header-left">
+          <button
+            className="ct-trail-trigger"
+            onClick={() => {
+              setDrawerMode('trails');
+              setDrawerOpen(true);
+            }}
+            title="모든 Trail 및 커리큘럼 드로어 열기"
+          >
+            <GitBranch size={18} color="var(--lt-text)" />
+            <div className="ct-trail-meta">
+              <span className="ct-trail-small">{currentContext.trailTitle}</span>
+              <span className="ct-trail-chapter">{currentContext.chapterTitle}</span>
+            </div>
+          </button>
+
+          <div className="ct-divider-v" />
+
+          {/* Lesson 제목 + 새싹 스텝바 + < > 이동 */}
+          <div className="ct-stepper-wrap">
+            <span className="ct-lesson-label">{currentContext.lessonTitle}</span>
+            <div className="ct-sprout-row">
+              {currentContext.siblings.map((prob) => {
+                const isSolved = Boolean(solvedRecords[prob.id]);
+                const isCurrent = prob.id === activeTarget.id;
+                return (
+                  <button
+                    key={prob.id}
+                    className={`ct-sprout-btn ${isCurrent ? 'active' : ''}`}
+                    title={`${prob.title} (${isSolved ? '완료' : '미완료'})`}
+                    onClick={() => setActiveTarget(prob)}
+                  >
+                    {isSolved ? '🌱' : '🌰'}
+                  </button>
+                );
+              })}
+
+              <div className="ct-nav-arrows">
+                <button
+                  className="ct-arrow-btn"
+                  disabled={currentContext.currentIdx <= 0}
+                  onClick={() => goStep(-1)}
+                  title="이전 문제"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                <button
+                  className="ct-arrow-btn"
+                  disabled={currentContext.currentIdx >= currentContext.siblings.length - 1}
+                  onClick={() => goStep(1)}
+                  title="다음 문제"
+                >
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <nav className="nav-tabs">
-          <button
-            className={`nav-tab ${view === 'mypath' ? 'active' : ''}`}
-            onClick={() => setView('mypath')}
-          >
-            <Compass size={15} /> 내 커리큘럼 길 ({myPath.length})
-          </button>
-          <button
-            className={`nav-tab ${view === 'curriculum' ? 'active' : ''}`}
-            onClick={() => setView('curriculum')}
-          >
-            <BookOpen size={15} /> 전체 커리큘럼
-          </button>
-          <button
-            className={`nav-tab ${view === 'workspace' ? 'active' : ''}`}
-            onClick={() => setView('workspace')}
-          >
-            <Code2 size={15} /> 문제 풀이 워크스페이스
-          </button>
-        </nav>
+        {/* 우측: 오늘의 XP 목표 바 + 내 길 버튼 + 동기화 + 설정 */}
+        <div className="ct-header-right">
+          <div className="ct-xp-box">
+            <div className="ct-xp-text">
+              <span>
+                {xpRemaining > 0
+                  ? `오늘 목표 달성까지 ${xpRemaining}XP 남았어요!`
+                  : '🎉 오늘 XP 목표 달성!'}
+              </span>
+              <strong>
+                {todayXp}/{DAILY_XP_GOAL} XP
+              </strong>
+            </div>
+            <div className="ct-xp-bar">
+              <div className="ct-xp-fill" style={{ width: `${xpPct}%` }} />
+            </div>
+          </div>
 
-        <div className="topbar-right">
+          <button
+            className="btn btn-sm"
+            onClick={() => {
+              setDrawerMode('mypath');
+              setDrawerOpen(true);
+            }}
+          >
+            <Compass size={14} color="var(--blue)" /> 내 길 ({myPath.length})
+          </button>
+
           {settings?.githubToken && settings?.githubRepo && (
             <button
               className="btn btn-sm"
               onClick={() => syncWithCloud(false)}
               disabled={isSyncing}
-              title="GitHub 클라우드와 내 커리큘럼 길 및 완료 기록 동기화"
+              title="GitHub 클라우드 동기화"
             >
-              <RefreshCw size={13} /> {isSyncing ? '동기화 중...' : '동기화'}
+              <RefreshCw size={13} />
             </button>
-          )}
-          {envStatus && (
-            <span
-              className={`status-pill ${envStatus.dotnetAvailable ? 'ok' : 'warn'}`}
-              onClick={() => !envStatus.dotnetAvailable && setSettingsOpen(true)}
-              title={envStatus.dotnetAvailable ? '.NET SDK 준비됨' : '클릭하여 .NET SDK 설치 안내 확인'}
-            >
-              {envStatus.dotnetAvailable ? (
-                <>
-                  <CheckCircle2 size={13} /> .NET {envStatus.dotnetVersion}
-                </>
-              ) : (
-                <>
-                  <AlertTriangle size={13} /> .NET 미설치
-                </>
-              )}
-            </span>
           )}
 
           <button className="btn btn-sm" onClick={() => setSettingsOpen(true)}>
@@ -234,73 +321,58 @@ export const App: React.FC = () => {
         </div>
       </header>
 
+      {/* .NET SDK 미설치 시 상단 안내 배너 */}
+      {envStatus && !envStatus.dotnetAvailable && (
+        <div
+          style={{
+            background: '#fef3c7',
+            borderBottom: '1px solid #f59e0b',
+            padding: '7px 16px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            fontSize: 12.5,
+            color: '#92400e',
+          }}
+        >
+          <span>⚠️ C# 로컬 테스트 실행에 필요한 <b>.NET 8 SDK</b>가 설치되어 있지 않습니다.</span>
+          <button className="btn btn-sm btn-primary" onClick={handleInstallDotnet} disabled={installingDotnet}>
+            {installingDotnet ? '설치 중...' : '.NET 8 SDK 자동 설치'}
+          </button>
+        </div>
+      )}
+
+      {/* ==================== 메인 분할 워크스페이스 ==================== */}
       <main className="main-content">
-        {envStatus && !envStatus.dotnetAvailable && (
-          <div
-            style={{
-              background: 'rgba(210, 153, 34, 0.14)',
-              borderBottom: '1px solid rgba(210, 153, 34, 0.45)',
-              padding: '8px 16px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              fontSize: 13,
-            }}
-          >
-            <span>
-              ⚠️ C# 로컬 테스트 실행에 필요한 <b>.NET 8 SDK</b>가 아직 설치되어 있지 않습니다.
-            </span>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                className="btn btn-sm btn-primary"
-                onClick={handleInstallDotnet}
-                disabled={installingDotnet}
-              >
-                {installingDotnet ? '설치 중...' : '.NET 8 SDK 자동 설치'}
-              </button>
-              <button
-                className="btn btn-sm"
-                onClick={() => window.codekata.openExternal('https://dotnet.microsoft.com/download')}
-              >
-                직접 다운로드
-              </button>
-            </div>
-          </div>
-        )}
-        {view === 'mypath' ? (
-          <MyPathView
-            myPath={myPath}
-            solvedRecords={solvedRecords}
-            isSyncing={isSyncing}
-            lastSyncedAt={lastSyncedAt}
-            githubConfigured={Boolean(settings?.githubToken && settings?.githubRepo)}
-            onSyncCloud={() => syncWithCloud(false)}
-            onOpenSettings={() => setSettingsOpen(true)}
-            onUpdateMyPath={handleUpdateMyPath}
-            onStartProblem={handleSelectProblem}
+        {settings && (
+          <WorkspaceView
+            key={activeTarget.url}
+            activeTarget={activeTarget}
+            settings={settings}
+            webviewPreloadPath={webviewPreloadPath}
+            inMyPath={myPath.some((m) => m.id === activeTarget.id)}
+            onToggleMyPath={() => handleToggleMyPathFor(activeTarget)}
+            onNotify={notify}
+            onMarkSolved={handleMarkSolved}
           />
-        ) : view === 'curriculum' ? (
-          <CurriculumView
-            solvedRecords={solvedRecords}
-            myPath={myPath}
-            onToggleMyPath={handleToggleMyPath}
-            onSelectProblem={handleSelectProblem}
-            onOpenCustomUrl={handleOpenCustomUrl}
-          />
-        ) : (
-          settings && (
-            <WorkspaceView
-              key={activeTarget.url}
-              activeTarget={activeTarget}
-              settings={settings}
-              webviewPreloadPath={webviewPreloadPath}
-              onNotify={notify}
-              onMarkSolved={handleMarkSolved}
-            />
-          )
         )}
       </main>
+
+      {/* ==================== 좌측 슬라이드 Trail 드로어 ==================== */}
+      <TrailDrawer
+        open={drawerOpen}
+        initialMode={drawerMode}
+        activeProblemId={activeTarget.id}
+        solvedRecords={solvedRecords}
+        myPath={myPath}
+        isSyncing={isSyncing}
+        githubConfigured={Boolean(settings?.githubToken && settings?.githubRepo)}
+        onClose={() => setDrawerOpen(false)}
+        onSelectProblem={(p) => setActiveTarget(p)}
+        onToggleMyPath={(p) => handleToggleMyPathFor(p)}
+        onUpdateMyPath={handleUpdateMyPath}
+        onSyncCloud={() => syncWithCloud(false)}
+      />
 
       {settingsOpen && settings && (
         <SettingsModal

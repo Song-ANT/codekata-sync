@@ -1,6 +1,6 @@
 {
   "name": "codekata-sync",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "C# 프로그래머스 코드카타 커리큘럼 · 로컬 테스트 · VS Code 연동 · GitHub Public 포트폴리오 자동 푸쉬 데스크톱 앱",
   "main": "dist-electron/main.js",
   "scripts": {

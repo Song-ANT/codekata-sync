@@ -1,22 +1,29 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bookmark,
+  BookmarkCheck,
+  BookOpen,
   CheckCircle2,
-  Code2,
+  CloudUpload,
   Download,
   FileCode2,
   FolderOpen,
   Github,
   Globe,
+  ListChecks,
   Play,
   Plus,
   RefreshCw,
-  Send,
+  RotateCcw,
+  Terminal,
   Trash2,
+  X,
   XCircle,
 } from 'lucide-react';
 import type {
   AppSettings,
   CurriculumProblem,
+  MyPathItem,
   ParsedProblem,
   ProblemNote,
   RunTestsResponse,
@@ -29,10 +36,14 @@ import {
 } from '../programmers-scripts';
 import type { ElectronWebviewElement } from '../vite-env';
 
+type ActiveTarget = CurriculumProblem | MyPathItem;
+
 interface Props {
-  activeTarget: CurriculumProblem | { url: string; id: string; title: string; level: string; category: string };
+  activeTarget: ActiveTarget;
   settings: AppSettings;
   webviewPreloadPath: string;
+  inMyPath: boolean;
+  onToggleMyPath: () => void;
   onNotify: (msg: string, type?: 'info' | 'success' | 'error') => void;
   onMarkSolved: (problem: ParsedProblem, pushed: boolean, githubUrl?: string) => void;
 }
@@ -41,23 +52,28 @@ export const WorkspaceView: React.FC<Props> = ({
   activeTarget,
   settings,
   webviewPreloadPath,
+  inMyPath,
+  onToggleMyPath,
   onNotify,
   onMarkSolved,
 }) => {
   const webviewRef = useRef<ElectronWebviewElement | null>(null);
-  const [leftTab, setLeftTab] = useState<'problem' | 'webview'>('webview');
-  const [bottomTab, setBottomTab] = useState<'cases' | 'results' | 'note'>('cases');
+  const gutterRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const [leftTab, setLeftTab] = useState<'concept' | 'problem' | 'webview' | 'note'>('problem');
+  const [darkDrawer, setDarkDrawer] = useState<'none' | 'cases' | 'results'>('none');
 
   const [parsed, setParsed] = useState<ParsedProblem | null>(null);
   const [problemDir, setProblemDir] = useState<string>('');
   const [solutionPath, setSolutionPath] = useState<string>('');
   const [code, setCode] = useState<string>('');
+  const [starterCodeSnapshot, setStarterCodeSnapshot] = useState<string>('');
   const [testCases, setTestCases] = useState<TestCase[]>([]);
   const [runResponse, setRunResponse] = useState<RunTestsResponse | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const [isPushing, setIsPushing] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
-  const [webviewLang, setWebviewLang] = useState<string>('');
 
   const [note, setNote] = useState<ProblemNote>({
     summary: '',
@@ -65,20 +81,28 @@ export const WorkspaceView: React.FC<Props> = ({
     timeComplexity: '',
   });
 
-  // 최신 state 참조용 ref (파일 감시 / 웹뷰 통과 이벤트에서 사용)
   const latestRef = useRef({ parsed, problemDir, solutionPath, code, testCases, note, settings });
   latestRef.current = { parsed, problemDir, solutionPath, code, testCases, note, settings };
+
+  const lineNumbers = useMemo(() => {
+    const count = Math.max(20, code.split('\n').length);
+    return Array.from({ length: count }, (_, i) => i + 1);
+  }, [code]);
+
+  const difficulty = 'difficulty' in activeTarget ? activeTarget.difficulty : 'Medium';
+  const xp = 'xp' in activeTarget ? activeTarget.xp : 20;
+  const estMinutes = 'estMinutes' in activeTarget ? activeTarget.estMinutes : 10;
 
   const runLocalTests = useCallback(
     async (dirOverride?: string, casesOverride?: TestCase[]) => {
       const targetDir = dirOverride ?? latestRef.current.problemDir;
       const targetCases = casesOverride ?? latestRef.current.testCases;
       if (!targetDir) {
-        onNotify('먼저 웹뷰에서 [문제 불러오기]를 눌러 워크스페이스를 준비해 주세요.', 'error');
+        onNotify('먼저 [웹뷰] 또는 [문제 불러오기]로 워크스페이스를 준비해 주세요.', 'error');
         return;
       }
       setIsRunning(true);
-      setBottomTab('results');
+      setDarkDrawer('results');
       const res = await window.codekata.runCSharpTests(targetDir, targetCases);
       setRunResponse(res);
       setIsRunning(false);
@@ -89,9 +113,9 @@ export const WorkspaceView: React.FC<Props> = ({
           passed === res.results.length ? 'success' : 'info'
         );
       } else if (res.dotnetMissing) {
-        onNotify('.NET SDK가 설치되어 있지 않습니다. 설정에서 다운로드 링크를 확인하세요.', 'error');
+        onNotify('.NET SDK가 설치되어 있지 않습니다. 상단 배너에서 자동 설치를 눌러주세요.', 'error');
       } else {
-        onNotify('컴파일 또는 실행 오류가 발생했습니다. 결과 탭을 확인해 주세요.', 'error');
+        onNotify('컴파일 또는 실행 오류가 발생했습니다. 결과 패널을 확인해 주세요.', 'error');
       }
     },
     [onNotify]
@@ -119,7 +143,6 @@ export const WorkspaceView: React.FC<Props> = ({
     }
   }, [onMarkSolved, onNotify]);
 
-  // 웹뷰에서 문제 파싱
   const parseFromWebview = useCallback(async () => {
     const wv = webviewRef.current;
     if (!wv) return;
@@ -127,7 +150,6 @@ export const WorkspaceView: React.FC<Props> = ({
     try {
       const raw = await wv.executeJavaScript<{
         ok: boolean;
-        error?: string;
         id: string;
         title: string;
         category: string;
@@ -137,16 +159,12 @@ export const WorkspaceView: React.FC<Props> = ({
         paramNames: string[];
         sampleCases: TestCase[];
         starterCode: string;
-        currentLang: string;
       }>(PARSE_PROGRAMMERS_SCRIPT);
 
       if (!raw || !raw.ok || !raw.descriptionHtml) {
-        onNotify('프로그래머스 문제 화면이 완전히 로드된 뒤 다시 눌러주세요. (로그인이 필요할 수 있습니다)', 'info');
         setIsParsing(false);
         return;
       }
-
-      setWebviewLang(raw.currentLang || '');
 
       const nextProblem: ParsedProblem = {
         id: raw.id || activeTarget.id,
@@ -169,6 +187,7 @@ export const WorkspaceView: React.FC<Props> = ({
       setProblemDir(prepared.problemDir);
       setSolutionPath(prepared.solutionPath);
       setCode(prepared.code);
+      setStarterCodeSnapshot(nextProblem.starterCode || prepared.code);
       setTestCases(prepared.testCases);
       setNote(savedNote);
       setRunResponse(null);
@@ -182,7 +201,6 @@ export const WorkspaceView: React.FC<Props> = ({
     }
   }, [activeTarget, onNotify]);
 
-  // 웹뷰 이벤트 바인딩 (로드 완료 시 자동 파싱, 채점 통과 감지)
   useEffect(() => {
     const wv = webviewRef.current;
     if (!wv) return;
@@ -190,13 +208,13 @@ export const WorkspaceView: React.FC<Props> = ({
     const handleDomReady = () => {
       setTimeout(() => {
         parseFromWebview();
-      }, 900);
+      }, 950);
     };
 
     const handleIpcMessage = (evt: Event & { channel?: string }) => {
       if (evt.channel === 'programmers:passed') {
         const cur = latestRef.current;
-        onNotify('🎉 프로그래머스 채점 통과를 감지했습니다!', 'success');
+        onNotify('🎉 프로그래머스 채점 통과! 새싹이 자랐습니다 🌱', 'success');
         if (cur.parsed) {
           onMarkSolved(cur.parsed, false);
           if (cur.settings.autoPushOnPass) {
@@ -214,7 +232,6 @@ export const WorkspaceView: React.FC<Props> = ({
     };
   }, [handlePushGithub, onMarkSolved, onNotify, parseFromWebview]);
 
-  // VS Code 파일 변경 실시간 감지
   useEffect(() => {
     const unsubscribe = window.codekata.onFileChanged(({ code: updatedCode }) => {
       setCode(updatedCode);
@@ -233,9 +250,18 @@ export const WorkspaceView: React.FC<Props> = ({
     }
   };
 
+  const handleResetCode = async () => {
+    if (!starterCodeSnapshot) return;
+    setCode(starterCodeSnapshot);
+    if (solutionPath) {
+      await window.codekata.saveCode(solutionPath, starterCodeSnapshot);
+    }
+    onNotify('초기 C# 템플릿 코드로 되돌렸습니다.', 'info');
+  };
+
   const handleOpenVsCode = async () => {
     if (!problemDir || !solutionPath) {
-      onNotify('먼저 문제를 불러온 뒤 VS Code로 열 수 있습니다.', 'error');
+      onNotify('먼저 문제가 로드된 뒤 VS Code로 열 수 있습니다.', 'error');
       return;
     }
     const res = await window.codekata.openInVsCode(problemDir, solutionPath);
@@ -247,17 +273,15 @@ export const WorkspaceView: React.FC<Props> = ({
     if (!wv) return;
     const res = await wv.executeJavaScript<{ ok: boolean; message: string }>(SWITCH_TO_CSHARP_SCRIPT);
     onNotify(res.message, res.ok ? 'success' : 'info');
-    if (res.ok) {
-      setTimeout(() => parseFromWebview(), 800);
-    }
+    if (res.ok) setTimeout(() => parseFromWebview(), 800);
   };
 
-  const handleInjectToProgrammers = async (autoSubmit: boolean) => {
+  const handleInjectAndSubmit = async () => {
     const wv = webviewRef.current;
     if (!wv) return;
     setLeftTab('webview');
     const res = await wv.executeJavaScript<{ ok: boolean; message: string }>(
-      buildInjectAndSubmitScript(code, autoSubmit)
+      buildInjectAndSubmitScript(code, true)
     );
     onNotify(res.message, res.ok ? 'success' : 'error');
   };
@@ -265,16 +289,11 @@ export const WorkspaceView: React.FC<Props> = ({
   const updateTestCase = async (id: string, updater: (tc: TestCase) => TestCase) => {
     const next = testCases.map((tc) => (tc.id === id ? updater(tc) : tc));
     setTestCases(next);
-    if (problemDir) {
-      await window.codekata.saveTestCases(problemDir, next);
-    }
+    if (problemDir) await window.codekata.saveTestCases(problemDir, next);
   };
 
   const addCustomTestCase = async () => {
-    const paramCount = Math.max(
-      parsed?.paramNames.length || 0,
-      testCases[0]?.inputs.length || 1
-    );
+    const paramCount = Math.max(parsed?.paramNames.length || 0, testCases[0]?.inputs.length || 1);
     const newCase: TestCase = {
       id: `custom-${Date.now()}`,
       inputs: Array.from({ length: paramCount }, () => ''),
@@ -284,90 +303,156 @@ export const WorkspaceView: React.FC<Props> = ({
     };
     const next = [...testCases, newCase];
     setTestCases(next);
-    if (problemDir) {
-      await window.codekata.saveTestCases(problemDir, next);
-    }
+    if (problemDir) await window.codekata.saveTestCases(problemDir, next);
   };
 
   const deleteTestCase = async (id: string) => {
     const next = testCases.filter((tc) => tc.id !== id);
     setTestCases(next);
-    if (problemDir) {
-      await window.codekata.saveTestCases(problemDir, next);
-    }
+    if (problemDir) await window.codekata.saveTestCases(problemDir, next);
   };
 
   const handleNoteChange = (field: keyof ProblemNote, value: string) => {
     const next = { ...note, [field]: value };
     setNote(next);
-    if (parsed) {
-      window.codekata.saveProblemNote(parsed.id, next);
-    }
+    if (parsed) window.codekata.saveProblemNote(parsed.id, next);
   };
 
   return (
-    <div className="workspace-layout">
-      {/* 좌측: 문제 뷰어 & 프로그래머스 내장 웹뷰 */}
-      <div className="pane">
-        <div className="pane-toolbar">
-          <div className="tab-group">
+    <div className="workspace-split">
+      {/* ==================== 좌측 라이트 패널 (문제 / 웹뷰 / 힌트 / GitHub 요약) ==================== */}
+      <section className="light-pane">
+        <div className="light-tabs">
+          <div className="light-tab-list">
             <button
-              className={`sub-tab ${leftTab === 'problem' ? 'active' : ''}`}
-              onClick={() => setLeftTab('problem')}
+              className={`light-tab ${leftTab === 'concept' ? 'active' : ''}`}
+              onClick={() => setLeftTab('concept')}
             >
-              <FileCode2 size={14} /> 문제 &amp; 제한사항
+              <BookOpen size={14} /> 기본개념 · 힌트
             </button>
             <button
-              className={`sub-tab ${leftTab === 'webview' ? 'active' : ''}`}
+              className={`light-tab ${leftTab === 'problem' ? 'active' : ''}`}
+              onClick={() => setLeftTab('problem')}
+            >
+              <FileCode2 size={14} /> 문제
+            </button>
+            <button
+              className={`light-tab ${leftTab === 'webview' ? 'active' : ''}`}
               onClick={() => setLeftTab('webview')}
             >
               <Globe size={14} /> 프로그래머스 웹뷰
             </button>
+            <button
+              className={`light-tab ${leftTab === 'note' ? 'active' : ''}`}
+              onClick={() => setLeftTab('note')}
+            >
+              <Github size={14} /> GitHub 요약
+            </button>
           </div>
 
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button className="btn btn-sm" onClick={handleSwitchCSharp} title="프로그래머스 언어를 C#으로 전환">
-              C# 전환
-            </button>
-            <button className="btn btn-sm btn-blue" onClick={parseFromWebview} disabled={isParsing}>
-              <Download size={13} /> {isParsing ? '불러오는 중...' : '문제 불러오기'}
-            </button>
-          </div>
+          <button
+            className="btn btn-sm"
+            onClick={parseFromWebview}
+            disabled={isParsing}
+            title="프로그래머스 웹뷰에서 문제와 예제를 다시 불러옵니다"
+          >
+            <Download size={13} /> {isParsing ? '로드 중...' : '불러오기'}
+          </button>
         </div>
 
-        <div className="pane-body">
-          {/* 문제 설명 뷰 */}
+        <div className="light-body">
+          {/* 탭 1: 기본개념 / 힌트 */}
           <div
-            className="problem-scroll"
+            className="problem-article"
+            style={{ display: leftTab === 'concept' ? 'block' : 'none' }}
+          >
+            <div className="problem-title-main">
+              {activeTarget.title}
+              <span className={`diff-badge diff-${difficulty}`}>{difficulty}</span>
+            </div>
+            <div className="problem-meta-sub">
+              <span>{xp}XP</span> · <span>평균 {estMinutes}분</span> · <span>{activeTarget.category}</span>
+            </div>
+
+            <div className="ct-section-card" style={{ marginTop: 18 }}>
+              <div className="ct-section-title">C# 핵심 접근 힌트</div>
+              <p style={{ fontSize: 13.5, color: '#32383f' }}>{activeTarget.hint}</p>
+            </div>
+
+            <div className="ct-section-card">
+              <div className="ct-section-title">빠른 풀이 워크플로우</div>
+              <ol style={{ marginLeft: 18, fontSize: 13, color: '#4b5563', lineHeight: 1.8 }}>
+                <li>
+                  <b>[프로그래머스 웹뷰]</b> 탭에서 한 번 로그인해 두면 세션이 유지됩니다.
+                </li>
+                <li>
+                  우측 다크 에디터 또는 <b>[VS Code로 열기]</b>에서 C# 코드를 작성합니다.
+                </li>
+                <li>
+                  하단 <b>[코드 실행]</b>으로 로컬 테스트(커스텀 입출력 포함)를 검증합니다.
+                </li>
+                <li>
+                  하단 <b>[제출 및 채점]</b>으로 실제 프로그래머스 채점을 통과하고, <b>[GitHub 푸쉬]</b>로 포트폴리오에 기록합니다.
+                </li>
+              </ol>
+            </div>
+          </div>
+
+          {/* 탭 2: 문제 설명 & 제한사항 & 입출력 예제 */}
+          <div
+            className="problem-article"
             style={{ display: leftTab === 'problem' ? 'block' : 'none' }}
           >
-            {parsed ? (
-              <>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                  <span className="level-badge level-2">{parsed.level}</span>
-                  <span className="category-tag">{parsed.category}</span>
-                  {webviewLang && (
-                    <span className="category-tag">· 웹뷰 언어: {webviewLang}</span>
-                  )}
+            <div className="problem-header-row">
+              <div>
+                <div className="problem-title-main">
+                  {parsed?.title || activeTarget.title}
+                  <span className={`diff-badge diff-${difficulty}`}>{difficulty}</span>
                 </div>
-                <h2 style={{ marginTop: 0, marginBottom: 14 }}>
-                  #{parsed.id} {parsed.title}
-                </h2>
-                <div dangerouslySetInnerHTML={{ __html: parsed.descriptionHtml }} />
-              </>
-            ) : (
-              <div style={{ color: 'var(--text-secondary)', padding: 24, textAlign: 'center' }}>
-                <p style={{ marginBottom: 12 }}>
-                  우측 상단의 <b>[프로그래머스 웹뷰]</b> 탭에서 로그인 및 문제가 로드되면 자동으로 불러옵니다.
-                </p>
-                <button className="btn btn-blue" onClick={parseFromWebview}>
-                  <RefreshCw size={14} /> 지금 문제 불러오기
+                <div className="problem-meta-sub">
+                  <span>{xp}XP</span> · <span>평균 {estMinutes}분</span> · <span>{activeTarget.level}</span> ·{' '}
+                  <span>{parsed?.category || activeTarget.category}</span>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                <button
+                  className="btn btn-sm"
+                  onClick={onToggleMyPath}
+                  title={inMyPath ? '내 커리큘럼 길에서 제거' : '내 커리큘럼 길에 담기'}
+                >
+                  {inMyPath ? <BookmarkCheck size={14} color="var(--green-dark)" /> : <Bookmark size={14} />}
                 </button>
+                <button
+                  className="btn btn-sm btn-purple"
+                  onClick={handlePushGithub}
+                  disabled={isPushing}
+                >
+                  <Github size={13} /> {isPushing ? '푸쉬 중...' : 'GitHub 푸쉬'}
+                </button>
+              </div>
+            </div>
+
+            {parsed ? (
+              <div className="problem-html" dangerouslySetInnerHTML={{ __html: parsed.descriptionHtml }} />
+            ) : (
+              <div className="ct-section-card" style={{ textAlign: 'center', padding: 28 }}>
+                <p style={{ marginBottom: 12, color: 'var(--lt-text-sub)' }}>
+                  프로그래머스 페이지를 불러오는 중입니다. 로그인이 필요하면 <b>[프로그래머스 웹뷰]</b> 탭에서 로그인해 주세요.
+                </p>
+                <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
+                  <button className="btn btn-sm" onClick={() => setLeftTab('webview')}>
+                    <Globe size={13} /> 웹뷰 열기
+                  </button>
+                  <button className="btn btn-sm btn-blue" onClick={parseFromWebview}>
+                    <RefreshCw size={13} /> 문제 다시 불러오기
+                  </button>
+                </div>
               </div>
             )}
           </div>
 
-          {/* 내장 웹뷰 (언마운트 방지: 로그인 세션 유지) */}
+          {/* 탭 3: 프로그래머스 내장 웹뷰 (언마운트 방지) */}
           <div
             style={{
               display: leftTab === 'webview' ? 'flex' : 'none',
@@ -376,6 +461,22 @@ export const WorkspaceView: React.FC<Props> = ({
               height: '100%',
             }}
           >
+            <div
+              style={{
+                padding: '6px 12px',
+                background: '#f8f9fb',
+                borderBottom: '1px solid var(--lt-border)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                fontSize: 12,
+              }}
+            >
+              <span style={{ color: 'var(--lt-text-sub)' }}>{activeTarget.url}</span>
+              <button className="btn btn-sm" onClick={handleSwitchCSharp}>
+                웹뷰 언어 C# 전환
+              </button>
+            </div>
             <webview
               ref={webviewRef as unknown as React.RefObject<HTMLElement>}
               src={activeTarget.url}
@@ -385,18 +486,73 @@ export const WorkspaceView: React.FC<Props> = ({
               style={{ width: '100%', height: '100%', flex: 1, background: '#fff' }}
             />
           </div>
-        </div>
-      </div>
 
-      {/* 우측: C# 에디터 + 테스트케이스/결과/GitHub 요약 */}
-      <div className="pane">
-        <div className="pane-toolbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, fontWeight: 600 }}>
-            <Code2 size={15} color="var(--accent)" />
-            <span>Solution.cs</span>
-            {solutionPath && (
+          {/* 탭 4: GitHub Public 요약 & 회고 */}
+          <div
+            className="problem-article"
+            style={{ display: leftTab === 'note' ? 'block' : 'none' }}
+          >
+            <div className="ct-section-card" style={{ marginTop: 0 }}>
+              <div className="ct-section-title">GitHub Public 포트폴리오용 요약 &amp; 회고</div>
+              <p style={{ fontSize: 12.5, color: 'var(--lt-text-sub)', marginBottom: 14 }}>
+                저작권 보호를 위해 문제 원문 대신 <b>핵심 요약 + 원본 링크 + 내 풀이(Solution.cs)</b>가 Public 저장소에 깔끔하게 올라갑니다.
+              </p>
+
+              <div className="form-group">
+                <label className="form-label">문제 핵심 요약 (2~3줄)</label>
+                <textarea
+                  className="textarea"
+                  rows={3}
+                  placeholder="예: 주어진 작업 진도와 속도를 바탕으로 각 배포마다 몇 개의 기능이 배포되는지 계산하는 문제"
+                  value={note.summary}
+                  onChange={(e) => handleNoteChange('summary', e.target.value)}
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">내 풀이 접근법 &amp; 회고</label>
+                <textarea
+                  className="textarea"
+                  rows={4}
+                  placeholder="예: 남은 일수를 올림 계산해 Queue<int>에 넣고, 앞 기능보다 빨리 끝나는 작업들을 묶어서 카운트했다."
+                  value={note.approach}
+                  onChange={(e) => handleNoteChange('approach', e.target.value)}
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">시간 복잡도</label>
+                <input
+                  className="input"
+                  placeholder="예: O(N)"
+                  value={note.timeComplexity}
+                  onChange={(e) => handleNoteChange('timeComplexity', e.target.value)}
+                />
+              </div>
+
               <button
-                className="btn btn-sm"
+                className="btn btn-purple"
+                onClick={handlePushGithub}
+                disabled={isPushing}
+              >
+                <Github size={14} /> {isPushing ? 'GitHub에 푸쉬 중...' : '이 요약과 함께 GitHub 푸쉬'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ==================== 우측 다크 IDE 패널 (코드트리 에디터 스타일) ==================== */}
+      <section className="dark-pane">
+        <div className="dark-topbar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="lang-pill">C#</span>
+            <button className="btn btn-sm btn-dark" onClick={handleOpenVsCode}>
+              VS Code로 열기
+            </button>
+            {problemDir && (
+              <button
+                className="btn btn-sm btn-dark"
                 onClick={() => window.codekata.openFolder(problemDir)}
                 title={problemDir}
               >
@@ -405,265 +561,212 @@ export const WorkspaceView: React.FC<Props> = ({
             )}
           </div>
 
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button className="btn btn-sm" onClick={handleOpenVsCode}>
-              VS Code로 열기
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button className="btn btn-sm btn-dark" onClick={handleResetCode}>
+              <RotateCcw size={13} /> 코드 초기화
             </button>
-            <button
-              className="btn btn-sm btn-primary"
-              onClick={() => runLocalTests()}
-              disabled={isRunning}
-            >
-              <Play size={13} /> {isRunning ? '실행 중...' : '로컬 실행'}
-            </button>
-            <button
-              className="btn btn-sm btn-blue"
-              onClick={() => handleInjectToProgrammers(true)}
-              title="내 C# 코드를 프로그래머스 웹뷰에 주입하고 채점 제출"
-            >
-              <Send size={13} /> 채점 제출
-            </button>
-            <button
-              className="btn btn-sm btn-purple"
-              onClick={handlePushGithub}
-              disabled={isPushing}
-            >
-              <Github size={13} /> {isPushing ? '푸쉬 중...' : 'GitHub 푸쉬'}
-            </button>
+            <span className="conn-dot">{solutionPath ? '연결됨' : '대기 중'}</span>
           </div>
         </div>
 
-        <div className="editor-split">
-          <div className="code-editor-wrap">
-            <textarea
-              className="code-textarea"
-              spellCheck={false}
-              value={code}
-              onChange={(e) => handleCodeChange(e.target.value)}
-              placeholder="// 웹뷰에서 문제를 불러오면 C# 기본 코드가 여기에 표시됩니다. VS Code로 열어 편집할 수도 있습니다."
-            />
+        {/* 줄번호 + C# 에디터 */}
+        <div className="editor-body">
+          <div ref={gutterRef} className="line-gutter">
+            {lineNumbers.map((n) => (
+              <div key={n}>{n}</div>
+            ))}
           </div>
+          <textarea
+            ref={textareaRef}
+            className="code-textarea"
+            spellCheck={false}
+            value={code}
+            onScroll={() => {
+              if (gutterRef.current && textareaRef.current) {
+                gutterRef.current.scrollTop = textareaRef.current.scrollTop;
+              }
+            }}
+            onChange={(e) => handleCodeChange(e.target.value)}
+            placeholder="// 문제가 로드되면 C# 기본 코드가 여기에 표시됩니다. VS Code로 열어 편집해도 실시간으로 동기화됩니다."
+          />
+        </div>
 
-          <div className="bottom-panel">
-            <div className="pane-toolbar" style={{ height: 38 }}>
-              <div className="tab-group">
+        {/* 하단 접이식 테스트케이스 / 결과 콘솔 */}
+        {darkDrawer !== 'none' && (
+          <div className="dark-drawer">
+            <div className="dark-drawer-header">
+              <span>
+                {darkDrawer === 'cases'
+                  ? `테스트케이스 (${testCases.length}개 · 커스텀 추가 가능)`
+                  : 'C# 로컬 실행 결과'}
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {darkDrawer === 'cases' && (
+                  <button className="btn btn-sm btn-dark" onClick={addCustomTestCase}>
+                    <Plus size={12} /> 커스텀 케이스 추가
+                  </button>
+                )}
                 <button
-                  className={`sub-tab ${bottomTab === 'cases' ? 'active' : ''}`}
-                  onClick={() => setBottomTab('cases')}
+                  className="btn btn-sm btn-dark"
+                  style={{ padding: '3px 6px' }}
+                  onClick={() => setDarkDrawer('none')}
                 >
-                  테스트케이스 ({testCases.length})
-                </button>
-                <button
-                  className={`sub-tab ${bottomTab === 'results' ? 'active' : ''}`}
-                  onClick={() => setBottomTab('results')}
-                >
-                  실행 결과
-                  {runResponse?.success && (
-                    <span style={{ color: 'var(--success)' }}>
-                      ({runResponse.results.filter((r) => r.passed).length}/{runResponse.results.length})
-                    </span>
-                  )}
-                </button>
-                <button
-                  className={`sub-tab ${bottomTab === 'note' ? 'active' : ''}`}
-                  onClick={() => setBottomTab('note')}
-                >
-                  GitHub 요약 · 회고
+                  <X size={13} />
                 </button>
               </div>
-
-              {bottomTab === 'cases' && (
-                <button className="btn btn-sm" onClick={addCustomTestCase}>
-                  <Plus size={13} /> 커스텀 케이스 추가
-                </button>
-              )}
             </div>
 
-            <div className="bottom-body">
-              {/* 탭 1: 테스트케이스 (기본 + 커스텀) */}
-              {bottomTab === 'cases' && (
-                <>
-                  {testCases.length === 0 ? (
-                    <div style={{ color: 'var(--text-secondary)', fontSize: 12.5 }}>
-                      파싱된 입출력 예제가 없습니다. [문제 불러오기]를 누르거나 [+ 커스텀 케이스 추가]로 직접 입력해 주세요.
-                    </div>
-                  ) : (
-                    testCases.map((tc, idx) => (
-                      <div key={tc.id} className="tc-card">
-                        <div className="tc-header">
-                          <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                            <input
-                              type="checkbox"
-                              checked={tc.enabled}
-                              onChange={(e) =>
-                                updateTestCase(tc.id, (prev) => ({ ...prev, enabled: e.target.checked }))
-                              }
-                            />
-                            <span>
-                              Case #{idx + 1} {tc.isCustom ? '(커스텀)' : '(기본 예제)'}
-                            </span>
-                          </label>
-                          <button
-                            className="btn btn-sm"
-                            style={{ padding: '2px 6px', color: 'var(--danger)' }}
-                            onClick={() => deleteTestCase(tc.id)}
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </div>
+            <div className="dark-drawer-body">
+              {darkDrawer === 'cases' ? (
+                testCases.length === 0 ? (
+                  <div style={{ color: 'var(--dk-sub)', fontSize: 12.5 }}>
+                    예제가 없습니다. [+ 커스텀 케이스 추가]를 눌러 입력/출력 예제를 직접 추가해 보세요.
+                  </div>
+                ) : (
+                  testCases.map((tc, idx) => (
+                    <div key={tc.id} className="dk-tc-card">
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          marginBottom: 8,
+                          fontSize: 12,
+                          fontWeight: 600,
+                        }}
+                      >
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={tc.enabled}
+                            onChange={(e) =>
+                              updateTestCase(tc.id, (prev) => ({ ...prev, enabled: e.target.checked }))
+                            }
+                          />
+                          <span>
+                            Case #{idx + 1} {tc.isCustom ? '(커스텀)' : '(기본 예제)'}
+                          </span>
+                        </label>
+                        <button
+                          className="btn btn-sm btn-dark"
+                          style={{ padding: '2px 6px', color: '#f87171' }}
+                          onClick={() => deleteTestCase(tc.id)}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
 
-                        {tc.inputs.map((inp, pIdx) => (
-                          <div key={pIdx} className="tc-row">
-                            <span className="tc-label">
-                              {parsed?.paramNames[pIdx] || `arg${pIdx + 1}`}
-                            </span>
-                            <input
-                              className="input"
-                              style={{ padding: '4px 8px', fontSize: 12, fontFamily: 'Consolas, monospace' }}
-                              value={inp}
-                              onChange={(e) =>
-                                updateTestCase(tc.id, (prev) => {
-                                  const nextInputs = [...prev.inputs];
-                                  nextInputs[pIdx] = e.target.value;
-                                  return { ...prev, inputs: nextInputs };
-                                })
-                              }
-                            />
-                          </div>
-                        ))}
-
-                        <div className="tc-row" style={{ marginBottom: 0 }}>
-                          <span className="tc-label" style={{ color: 'var(--success)' }}>
-                            expected
+                      {tc.inputs.map((inp, pIdx) => (
+                        <div
+                          key={pIdx}
+                          style={{ display: 'grid', gridTemplateColumns: '95px 1fr', gap: 8, alignItems: 'center', marginBottom: 6 }}
+                        >
+                          <span style={{ fontSize: 11.5, color: 'var(--dk-sub)', fontFamily: 'Consolas, monospace' }}>
+                            {parsed?.paramNames[pIdx] || `arg${pIdx + 1}`}
                           </span>
                           <input
-                            className="input"
-                            style={{ padding: '4px 8px', fontSize: 12, fontFamily: 'Consolas, monospace' }}
-                            value={tc.expectedOutput}
+                            className="dk-input"
+                            value={inp}
                             onChange={(e) =>
-                              updateTestCase(tc.id, (prev) => ({
-                                ...prev,
-                                expectedOutput: e.target.value,
-                              }))
+                              updateTestCase(tc.id, (prev) => {
+                                const nextInputs = [...prev.inputs];
+                                nextInputs[pIdx] = e.target.value;
+                                return { ...prev, inputs: nextInputs };
+                              })
                             }
                           />
                         </div>
-                      </div>
-                    ))
-                  )}
-                </>
-              )}
+                      ))}
 
-              {/* 탭 2: 실행 결과 */}
-              {bottomTab === 'results' && (
-                <>
-                  {!runResponse ? (
-                    <div style={{ color: 'var(--text-secondary)', fontSize: 12.5 }}>
-                      상단의 <b>[로컬 실행]</b> 버튼을 누르면 C# 코드를 컴파일하여 모든 테스트케이스를 검증합니다.
-                    </div>
-                  ) : runResponse.compileError ? (
-                    <div>
-                      <div style={{ fontWeight: 700, color: 'var(--danger)', marginBottom: 8 }}>
-                        {runResponse.dotnetMissing ? '.NET SDK 설치 필요' : '컴파일 / 실행 오류'}
+                      <div style={{ display: 'grid', gridTemplateColumns: '95px 1fr', gap: 8, alignItems: 'center' }}>
+                        <span style={{ fontSize: 11.5, color: '#4ade80', fontFamily: 'Consolas, monospace' }}>
+                          expected
+                        </span>
+                        <input
+                          className="dk-input"
+                          value={tc.expectedOutput}
+                          onChange={(e) =>
+                            updateTestCase(tc.id, (prev) => ({ ...prev, expectedOutput: e.target.value }))
+                          }
+                        />
                       </div>
-                      <pre className="error-pre">{runResponse.compileError}</pre>
                     </div>
-                  ) : (
-                    runResponse.results.map((r, i) => (
-                      <div key={r.testCaseId} className={`result-card ${r.passed ? 'pass' : 'fail'}`}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-                            {r.passed ? (
-                              <CheckCircle2 size={15} color="var(--success)" />
-                            ) : (
-                              <XCircle size={15} color="var(--danger)" />
-                            )}
-                            Case #{i + 1} — {r.passed ? '통과' : '실패'}
-                          </span>
-                          <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                            {r.durationMs} ms
-                          </span>
-                        </div>
-                        <div className="diff-grid">
-                          <div className="diff-box">
-                            <div style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>기대 출력</div>
-                            <div>{r.expectedOutput}</div>
-                          </div>
-                          <div className="diff-box">
-                            <div style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>실제 출력</div>
-                            <div style={{ color: r.passed ? 'var(--success)' : 'var(--danger)' }}>
-                              {r.actualOutput}
-                            </div>
-                          </div>
-                        </div>
-                        {r.error && (
-                          <div style={{ marginTop: 6, fontSize: 12, color: 'var(--danger)' }}>
-                            오류: {r.error}
-                          </div>
-                        )}
-                        {r.stdout && (
-                          <pre
-                            style={{
-                              marginTop: 6,
-                              background: 'var(--bg-surface)',
-                              padding: '5px 8px',
-                              borderRadius: 4,
-                              fontSize: 11.5,
-                              color: 'var(--text-secondary)',
-                            }}
-                          >
-                            Console.WriteLine: {r.stdout}
-                          </pre>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </>
-              )}
-
-              {/* 탭 3: GitHub Public 요약 & 회고 */}
-              {bottomTab === 'note' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                    저작권 보호를 위해 Public 저장소에는 문제 원문 대신 아래 <b>핵심 요약 + 원본 링크 + 내 풀이(Solution.cs)</b>가 업로드됩니다.
-                  </div>
-                  <div>
-                    <label className="form-label">문제 핵심 요약 (2~3줄)</label>
-                    <textarea
-                      className="textarea"
-                      rows={2}
-                      placeholder="예: 주어진 기능들의 배포 가능 일수를 계산해, 앞선 기능과 함께 배포되는 개수를 배열로 반환하는 문제"
-                      value={note.summary}
-                      onChange={(e) => handleNoteChange('summary', e.target.value)}
-                    />
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 160px', gap: 10 }}>
-                    <div>
-                      <label className="form-label">풀이 접근법 &amp; 회고</label>
-                      <textarea
-                        className="textarea"
-                        rows={2}
-                        placeholder="예: 남은 작업 일수를 올림 계산한 뒤 Queue<int>로 순회하며 묶음 카운트"
-                        value={note.approach}
-                        onChange={(e) => handleNoteChange('approach', e.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <label className="form-label">시간 복잡도</label>
-                      <input
-                        className="input"
-                        placeholder="예: O(N)"
-                        value={note.timeComplexity}
-                        onChange={(e) => handleNoteChange('timeComplexity', e.target.value)}
-                      />
-                    </div>
-                  </div>
+                  ))
+                )
+              ) : !runResponse ? (
+                <div style={{ color: 'var(--dk-sub)', fontSize: 12.5 }}>
+                  하단 <b>[코드 실행 ▶]</b>을 누르면 로컬 `.NET 8 SDK`로 C# 코드를 컴파일해 검증합니다.
                 </div>
+              ) : runResponse.compileError ? (
+                <pre className="error-pre">{runResponse.compileError}</pre>
+              ) : (
+                runResponse.results.map((r, i) => (
+                  <div key={r.testCaseId} className={`dk-result-card ${r.passed ? 'pass' : 'fail'}`}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                        {r.passed ? (
+                          <CheckCircle2 size={15} color="#4ade80" />
+                        ) : (
+                          <XCircle size={15} color="#f87171" />
+                        )}
+                        Case #{i + 1} — {r.passed ? '통과' : '실패'}
+                      </span>
+                      <span style={{ fontSize: 11.5, color: 'var(--dk-sub)' }}>{r.durationMs} ms</span>
+                    </div>
+                    <div className="diff-grid">
+                      <div className="diff-box">
+                        <div style={{ fontSize: 10.5, color: 'var(--dk-sub)' }}>기대 출력</div>
+                        <div>{r.expectedOutput}</div>
+                      </div>
+                      <div className="diff-box">
+                        <div style={{ fontSize: 10.5, color: 'var(--dk-sub)' }}>실제 출력</div>
+                        <div style={{ color: r.passed ? '#4ade80' : '#f87171' }}>{r.actualOutput}</div>
+                      </div>
+                    </div>
+                    {r.error && (
+                      <div style={{ marginTop: 6, fontSize: 12, color: '#f87171' }}>오류: {r.error}</div>
+                    )}
+                    {r.stdout && (
+                      <pre style={{ marginTop: 6, fontSize: 11.5, color: 'var(--dk-sub)' }}>
+                        Console.WriteLine: {r.stdout}
+                      </pre>
+                    )}
+                  </div>
+                ))
               )}
             </div>
           </div>
+        )}
+
+        {/* 하단 4버튼 고정 액션바 (코드트리 스타일) */}
+        <div className="dark-actionbar">
+          <button
+            className={`dark-action-btn ${darkDrawer === 'cases' ? 'active' : ''}`}
+            onClick={() => setDarkDrawer((d) => (d === 'cases' ? 'none' : 'cases'))}
+          >
+            테스트케이스 <ListChecks size={15} />
+          </button>
+          <button
+            className={`dark-action-btn ${darkDrawer === 'results' ? 'active' : ''}`}
+            onClick={() => setDarkDrawer((d) => (d === 'results' ? 'none' : 'results'))}
+          >
+            결과 <Terminal size={15} />
+          </button>
+          <button
+            className="dark-action-btn run-accent"
+            onClick={() => runLocalTests()}
+            disabled={isRunning}
+          >
+            {isRunning ? '실행 중...' : '코드 실행'} <Play size={14} />
+          </button>
+          <button
+            className="dark-action-btn submit-accent"
+            onClick={handleInjectAndSubmit}
+          >
+            제출 및 채점 <CloudUpload size={15} />
+          </button>
         </div>
-      </div>
+      </section>
     </div>
   );
 };

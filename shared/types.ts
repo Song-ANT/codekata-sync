@@ -1,10 +1,30 @@
+export type ProblemStage = '기본 문제' | '연습 문제' | '테스트 문제';
+export type DifficultyLabel = 'Easy' | 'Medium' | 'Hard';
+
 export interface CurriculumProblem {
   id: string;
   title: string;
   level: 'Lv.0' | 'Lv.1' | 'Lv.2' | 'Lv.3';
+  difficulty: DifficultyLabel;
+  stage: ProblemStage;
+  xp: number;
+  estMinutes: number;
   category: string;
   url: string;
   hint: string;
+}
+
+export interface CurriculumLesson {
+  id: string;
+  title: string;
+  subtitle: string;
+  problems: CurriculumProblem[];
+}
+
+export interface CurriculumChapter {
+  id: string;
+  title: string;
+  lessons: CurriculumLesson[];
 }
 
 export interface CurriculumTrack {
@@ -12,6 +32,7 @@ export interface CurriculumTrack {
   title: string;
   subtitle: string;
   levelRange: string;
+  chapters: CurriculumChapter[];
   problems: CurriculumProblem[];
 }
 
