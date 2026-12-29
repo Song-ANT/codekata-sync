@@ -592,12 +592,12 @@ export const WorkspaceView: React.FC<Props> = ({
 
             <div className="ct-section-card" style={{ marginTop: 18 }}>
               <div className="ct-section-title">C# 핵심 접근 힌트</div>
-              <p style={{ fontSize: 13.5, color: '#32383f' }}>{activeTarget.hint}</p>
+              <p style={{ fontSize: 13.5, color: 'var(--lt-text)' }}>{activeTarget.hint}</p>
             </div>
 
             <div className="ct-section-card">
               <div className="ct-section-title">빠른 풀이 워크플로우</div>
-              <ol style={{ marginLeft: 18, fontSize: 13, color: '#4b5563', lineHeight: 1.8 }}>
+              <ol style={{ marginLeft: 18, fontSize: 13, color: 'var(--lt-text)', lineHeight: 1.8 }}>
                 <li>
                   <b>[프로그래머스 웹뷰]</b> 탭에서 한 번 로그인해 두면 세션이 유지됩니다.
                 </li>
