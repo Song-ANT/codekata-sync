@@ -15,6 +15,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Sparkles,
   Terminal,
   Trash2,
   X,
@@ -34,6 +35,7 @@ import {
   PARSE_PROGRAMMERS_SCRIPT,
   SWITCH_TO_CSHARP_SCRIPT,
 } from '../programmers-scripts';
+import { getCSharpCompletions, type CompletionItem } from '../utils/csharpCompletions';
 import { highlightCSharp } from '../utils/csharpHighlighter';
 import {
   handleDeleteLine,
@@ -102,6 +104,14 @@ export const WorkspaceView: React.FC<Props> = ({
   const [isRunning, setIsRunning] = useState(false);
   const [isPushing, setIsPushing] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
+  const [autocompleteEnabled, setAutocompleteEnabled] = useState(true);
+  const [completions, setCompletions] = useState<{
+    items: CompletionItem[];
+    replaceStart: number;
+    activeIdx: number;
+    top: number;
+    left: number;
+  } | null>(null);
 
   const [note, setNote] = useState<ProblemNote>({
     summary: '',
@@ -308,12 +318,107 @@ export const WorkspaceView: React.FC<Props> = ({
     });
   };
 
+  const updateCompletions = (nextCode: string, cursorPos: number, forceOpen = false) => {
+    if (!autocompleteEnabled && !forceOpen) {
+      setCompletions(null);
+      return;
+    }
+    const found = getCSharpCompletions(nextCode, cursorPos, forceOpen);
+    if (!found) {
+      setCompletions(null);
+      return;
+    }
+    const el = textareaRef.current;
+    const beforeCursor = nextCode.slice(0, cursorPos);
+    const linesBefore = beforeCursor.split('\n');
+    const rowIdx = linesBefore.length - 1;
+    const colIdx = linesBefore[linesBefore.length - 1].length;
+    const scrollTop = el?.scrollTop ?? 0;
+    const scrollLeft = el?.scrollLeft ?? 0;
+    const top = Math.max(12, Math.min(340, 14 + (rowIdx + 1) * 22.3 - scrollTop));
+    const left = Math.max(14, Math.min(320, 16 + colIdx * 8.1 - scrollLeft));
+
+    setCompletions({
+      items: found.items,
+      replaceStart: found.replaceStart,
+      activeIdx: 0,
+      top,
+      left,
+    });
+  };
+
+  const applyCompletion = (item: CompletionItem) => {
+    const el = textareaRef.current;
+    if (!el || !completions) return;
+    const cursorPos = el.selectionEnd;
+    const before = code.slice(0, completions.replaceStart);
+    const after = code.slice(cursorPos);
+    const nextCode = before + item.insertText + after;
+
+    // 괄호가 있는 메서드는 커서를 괄호 안쪽으로 배치 (예: Add(|))
+    const emptyParenIdx = item.insertText.indexOf('()');
+    const emptyAngleIdx = item.insertText.indexOf('<>');
+    let nextCursor = completions.replaceStart + item.insertText.length;
+    if (emptyParenIdx !== -1) {
+      nextCursor = completions.replaceStart + emptyParenIdx + 1;
+    } else if (emptyAngleIdx !== -1) {
+      nextCursor = completions.replaceStart + emptyAngleIdx + 1;
+    }
+
+    setCompletions(null);
+    handleCodeChange(nextCode, true);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.selectionStart = el.selectionEnd = nextCursor;
+    });
+  };
+
   const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const el = e.currentTarget;
     const start = el.selectionStart;
     const end = el.selectionEnd;
     const ctrl = e.ctrlKey || e.metaKey;
     const keyLower = e.key.toLowerCase();
+
+    // Ctrl+Space: 수동 자동완성 팝업 열기
+    if (ctrl && e.code === 'Space') {
+      e.preventDefault();
+      updateCompletions(code, end, true);
+      return;
+    }
+
+    // 자동완성 팝업이 열려 있을 때 키보드 네비게이션
+    if (completions && completions.items.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setCompletions((prev) =>
+          prev ? { ...prev, activeIdx: (prev.activeIdx + 1) % prev.items.length } : null
+        );
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setCompletions((prev) =>
+          prev
+            ? {
+                ...prev,
+                activeIdx: (prev.activeIdx - 1 + prev.items.length) % prev.items.length,
+              }
+            : null
+        );
+        return;
+      }
+      if (e.key === 'Tab' || e.key === 'Enter') {
+        e.preventDefault();
+        applyCompletion(completions.items[completions.activeIdx]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setCompletions(null);
+        return;
+      }
+    }
 
     // Ctrl+Z: Undo
     if (ctrl && !e.shiftKey && keyLower === 'z') {
@@ -784,7 +889,25 @@ export const WorkspaceView: React.FC<Props> = ({
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              className="btn btn-sm btn-dark has-tooltip tooltip-bottom"
+              style={{
+                borderColor: autocompleteEnabled ? '#4ade80' : '#64748b',
+                color: autocompleteEnabled ? '#4ade80' : '#9da5b4',
+              }}
+              data-tooltip={
+                autocompleteEnabled
+                  ? '자동완성 켜짐 (클릭 시 실전 코테 모드로 끄기)'
+                  : '실전 코테 모드 (자동완성 꺼짐 · Ctrl+Space로 수동 호출)'
+              }
+              onClick={() => {
+                setAutocompleteEnabled((v) => !v);
+                setCompletions(null);
+              }}
+            >
+              <Sparkles size={13} /> {autocompleteEnabled ? '자동완성 ON' : '실전모드'}
+            </button>
             <button
               className="btn btn-sm btn-dark has-tooltip tooltip-bottom"
               data-tooltip="초기 C# 템플릿으로 되돌리기"
@@ -828,9 +951,49 @@ export const WorkspaceView: React.FC<Props> = ({
                 }
               }}
               onKeyDown={handleEditorKeyDown}
-              onChange={(e) => handleCodeChange(e.target.value)}
+              onBlur={() => setTimeout(() => setCompletions(null), 150)}
+              onChange={(e) => {
+                const val = e.target.value;
+                const pos = e.target.selectionEnd;
+                handleCodeChange(val);
+                updateCompletions(val, pos, false);
+              }}
               placeholder="// 문제가 로드되면 C# 기본 코드가 여기에 표시됩니다. VS Code로 열어 편집해도 실시간으로 동기화됩니다."
             />
+            {completions && completions.items.length > 0 && (
+              <div
+                className="ac-popup"
+                style={{ top: completions.top, left: completions.left }}
+              >
+                {completions.items.map((item, idx) => (
+                  <button
+                    key={`${item.kind}-${item.label}`}
+                    type="button"
+                    className={`ac-item ${idx === completions.activeIdx ? 'active' : ''}`}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applyCompletion(item);
+                    }}
+                  >
+                    <span className={`ac-kind ac-kind-${item.kind}`}>
+                      {item.kind === 'method'
+                        ? 'M'
+                        : item.kind === 'linq'
+                          ? 'L'
+                          : item.kind === 'type'
+                            ? 'T'
+                            : item.kind === 'keyword'
+                              ? 'K'
+                              : item.kind === 'snippet'
+                                ? 'S'
+                                : 'V'}
+                    </span>
+                    <span className="ac-label">{item.label}</span>
+                    <span className="ac-detail">{item.detail}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
