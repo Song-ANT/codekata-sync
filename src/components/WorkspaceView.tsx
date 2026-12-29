@@ -34,6 +34,7 @@ import {
   PARSE_PROGRAMMERS_SCRIPT,
   SWITCH_TO_CSHARP_SCRIPT,
 } from '../programmers-scripts';
+import { highlightCSharp } from '../utils/csharpHighlighter';
 import {
   handleDeleteLine,
   handleDuplicateLine,
@@ -81,6 +82,7 @@ export const WorkspaceView: React.FC<Props> = ({
 }) => {
   const webviewRef = useRef<ElectronWebviewElement | null>(null);
   const gutterRef = useRef<HTMLDivElement | null>(null);
+  const highlightRef = useRef<HTMLPreElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const undoStackRef = useRef<{ value: string; start: number; end: number }[]>([]);
@@ -114,6 +116,8 @@ export const WorkspaceView: React.FC<Props> = ({
     const count = Math.max(20, code.split('\n').length);
     return Array.from({ length: count }, (_, i) => i + 1);
   }, [code]);
+
+  const highlightedHtml = useMemo(() => highlightCSharp(code), [code]);
 
   const difficulty = 'difficulty' in activeTarget ? activeTarget.difficulty : 'Medium';
   const xp = 'xp' in activeTarget ? activeTarget.xp : 20;
@@ -735,27 +739,42 @@ export const WorkspaceView: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* 줄번호 + C# 에디터 */}
+        {/* 줄번호 + 구문강조 C# 에디터 */}
         <div className="editor-body">
           <div ref={gutterRef} className="line-gutter">
             {lineNumbers.map((n) => (
               <div key={n}>{n}</div>
             ))}
           </div>
-          <textarea
-            ref={textareaRef}
-            className="code-textarea"
-            spellCheck={false}
-            value={code}
-            onScroll={() => {
-              if (gutterRef.current && textareaRef.current) {
-                gutterRef.current.scrollTop = textareaRef.current.scrollTop;
-              }
-            }}
-            onKeyDown={handleEditorKeyDown}
-            onChange={(e) => handleCodeChange(e.target.value)}
-            placeholder="// 문제가 로드되면 C# 기본 코드가 여기에 표시됩니다. VS Code로 열어 편집해도 실시간으로 동기화됩니다."
-          />
+          <div className="code-stage">
+            <pre
+              ref={highlightRef}
+              className="code-highlight-layer"
+              aria-hidden="true"
+              dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+            />
+            <textarea
+              ref={textareaRef}
+              className="code-textarea"
+              spellCheck={false}
+              autoCapitalize="off"
+              autoComplete="off"
+              autoCorrect="off"
+              value={code}
+              onScroll={() => {
+                if (!textareaRef.current) return;
+                const { scrollTop, scrollLeft } = textareaRef.current;
+                if (gutterRef.current) gutterRef.current.scrollTop = scrollTop;
+                if (highlightRef.current) {
+                  highlightRef.current.scrollTop = scrollTop;
+                  highlightRef.current.scrollLeft = scrollLeft;
+                }
+              }}
+              onKeyDown={handleEditorKeyDown}
+              onChange={(e) => handleCodeChange(e.target.value)}
+              placeholder="// 문제가 로드되면 C# 기본 코드가 여기에 표시됩니다. VS Code로 열어 편집해도 실시간으로 동기화됩니다."
+            />
+          </div>
         </div>
 
         {/* 하단 접이식 테스트케이스 / 결과 콘솔 */}

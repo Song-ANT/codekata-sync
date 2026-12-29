@@ -636,22 +636,62 @@ body,
   flex-shrink: 0;
 }
 
-.code-textarea {
+.code-stage {
   flex: 1;
+  position: relative;
+  overflow: hidden;
+  background: var(--dk-bg);
+}
+
+.code-highlight-layer,
+.code-textarea {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  background: transparent;
-  color: #e6edf3;
-  border: none;
-  outline: none;
+  height: 100%;
+  margin: 0;
   padding: 14px 16px;
   font-family: 'Cascadia Code', 'D2Coding', 'Consolas', monospace;
   font-size: 13.5px;
   line-height: 1.65;
-  resize: none;
   tab-size: 4;
   white-space: pre;
+  word-wrap: normal;
   overflow: auto;
+  border: none;
+  outline: none;
 }
+
+.code-highlight-layer {
+  pointer-events: none;
+  color: #dcdfe4;
+  background: transparent;
+  overflow: hidden;
+}
+
+.code-textarea {
+  background: transparent;
+  color: transparent;
+  caret-color: #ffffff;
+  resize: none;
+}
+
+.code-textarea::selection {
+  background: rgba(96, 165, 250, 0.32);
+}
+
+.code-textarea::placeholder {
+  color: #6b7280;
+}
+
+/* One Dark Pro / Soft Charcoal C# Syntax Colors */
+.tok-keyword { color: #c678dd; font-weight: 600; }
+.tok-type    { color: #e5c07b; }
+.tok-func    { color: #61afef; }
+.tok-string  { color: #98c379; }
+.tok-number  { color: #d19a66; }
+.tok-comment { color: #7f848e; font-style: italic; }
+.tok-preproc { color: #e06c75; }
 
 /* Expandable Bottom Console Drawer inside Dark Pane */
 .dark-drawer {
