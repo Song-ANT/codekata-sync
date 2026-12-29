@@ -1,0 +1,69 @@
+{
+  "name": "codekata-sync",
+  "version": "0.1.0",
+  "description": "C# 프로그래머스 코드카타 커리큘럼 · 로컬 테스트 · VS Code 연동 · GitHub Public 포트폴리오 자동 푸쉬 데스크톱 앱",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "concurrently -k \"npm:dev:vite\" \"npm:dev:electron\"",
+    "dev:vite": "vite",
+    "dev:electron": "npm run build:electron && wait-on http://localhost:5173 && electron .",
+    "build:electron": "node scripts/build-electron.mjs",
+    "build": "vite build && npm run build:electron",
+    "typecheck": "tsc --noEmit",
+    "start": "npm run build && electron .",
+    "dist:win": "npm run build && npx --yes electron-builder --win portable nsis"
+  },
+  "build": {
+    "appId": "com.songant.codekatasync",
+    "productName": "CodeKata Sync",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "scripts/install-dotnet.mjs",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        },
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "CodeKata-Sync-Portable-${version}.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "artifactName": "CodeKata-Sync-Setup-${version}.exe"
+    }
+  },
+  "dependencies": {
+    "@octokit/rest": "^21.1.1",
+    "chokidar": "^4.0.3",
+    "lucide-react": "^0.469.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "electron": "^35.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.1.0",
+    "wait-on": "^8.0.2"
+  }
+}
